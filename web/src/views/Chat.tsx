@@ -1,6 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { api, type Approval, type ThreadKind } from '../api'
+import { isImage, shortName, splitAttachments } from '../attachments'
 import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
 import { Prose } from '../components/Prose'
@@ -134,9 +136,18 @@ function ApprovalCard({ approval }: { approval: Approval }) {
 function Row({ item }: { item: Item }) {
   if (item.kind === 'steps') return <Steps steps={item.steps} />
   if (item.kind === 'user') {
+    const { text, paths } = splitAttachments(item.text)
     return (
       <div className={`bubble user${item.pending ? ' pending' : ''}${item.failed ? ' failed' : ''}`}>
-        {item.text}
+        {paths.length > 0 && (
+          <span className="sent-files">
+            {paths.map(path => (isImage(path)
+              ? <a key={path} href={api.fileUrl(path)} target="_blank" rel="noreferrer"><img src={api.fileUrl(path)} alt={shortName(path)} loading="lazy" /></a>
+              : <a key={path} className="sent-file" href={api.fileUrl(path, true)}><FileText size={16} strokeWidth={1.7} />{shortName(path)}</a>
+            ))}
+          </span>
+        )}
+        {text}
         {item.failed && <span className="bubble-note">Not sent</span>}
       </div>
     )

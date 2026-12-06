@@ -30,6 +30,18 @@ export async function readJson(req) {
   }
 }
 
+/** Read a raw request body, refusing anything over `max` bytes. */
+export async function readBytes(req, max) {
+  const chunks = []
+  let size = 0
+  for await (const chunk of req) {
+    size += chunk.length
+    if (size > max) throw Object.assign(new Error('file too large'), { status: 413 })
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
+}
+
 /** Open a Server-Sent Events response. Returns `{ send, signal }`. */
 export function openSse(req, res) {
   const controller = new AbortController()

@@ -413,3 +413,20 @@ h1, h2, p { margin: 0; }
 .switch:disabled { opacity: 0.6; }
 
 .phone .phone-scope { text-align: left; }
+
+/* ---------- attachments ---------- */
+
+.composer-wrap { max-width: 720px; margin: 0 auto; }
+.attachments { list-style: none; margin: 0 0 8px; padding: 2px 4px; display: flex; gap: 8px; overflow-x: auto; pointer-events: auto; }
+.attachment { flex: none; max-width: 240px; display: flex; align-items: center; gap: 10px; padding: 6px 4px 6px 6px; border-radius: 18px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); }
+.attachment img, .attachment-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; object-fit: cover; }
+.attachment-icon { display: grid; place-items: center; background: var(--bubble); color: var(--soft); }
+.attachment-text { min-width: 0; display: flex; flex-direction: column; }
+.attachment-name { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.attachment-note { font-size: 12px; color: var(--soft); }
+.attachment[data-state='failed'] .attachment-note { color: var(--red, #b3261e); }
+.attachment[data-state='sending'] img { opacity: 0.5; }
+.sent-files { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.sent-files:last-child { margin-bottom: 0; }
+.sent-files img { display: block; max-width: 180px; max-height: 180px; border-radius: 14px; object-fit: cover; }
+.sent-file { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 12px; background: var(--bubble); color: inherit; font-size: 14px; text-decoration: none; overflow-wrap: anywhere; }

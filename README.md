@@ -75,8 +75,12 @@ trades the code for a cookie. The dsh host must be started with
 `--trusted-host <machine>.<tailnet>.ts.net`, or it refuses the phone; the card
 says so when that is missing.
 
-Not built yet: dictation and voice, connectors view, attachments, per-channel
-rules.
+Attachments: the `+` button uploads files or photos (25 MB each) into the
+workspace's `inbox/` folder; the message names them on its last line, the agent
+opens them with `read` or `read_image`, and the bubble shows them as thumbnails
+or chips.
+
+Not built yet: dictation and voice, connectors view, per-channel rules.
 
 Known: schedules live in the shared dsh home, so a routine created on the
 `duet-dev` host is also visible to the main `web` host. The task and channel

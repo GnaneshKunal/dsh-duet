@@ -67,7 +67,8 @@ function compactEvent(event) {
     }
     case 'assistant/message': {
       const text = textOf(data?.message?.content)
-      if (text.length === 0) return undefined
+      // A step that only called tools often carries nothing but blank lines.
+      if (text.trim().length === 0) return undefined
       return { ...base, turn: data.turn, step: data.step, text }
     }
     case 'tool/call':

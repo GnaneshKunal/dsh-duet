@@ -10,6 +10,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
+import { mkdir, writeFile } from 'node:fs/promises'
 import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +21,7 @@ import { createApprovals } from './src/host/approvals.js'
 import { createHostApi } from './src/host/hostapi.js'
 import { createHub } from './src/host/hub.js'
 import { createMade } from './src/host/made.js'
-import { openSse, readJson, sendJson, serveStatic } from './src/host/http.js'
+import { openSse, readBytes, readJson, sendJson, serveStatic } from './src/host/http.js'
 import { seedWorkspace } from './src/host/seed.js'
 import { Store, dshHome } from './src/host/store.js'
 import { registerTaskTool } from './src/host/tasktool.js'
@@ -50,6 +51,7 @@ export async function apply(ctx, config = {}) {
     logger,
   })
 
+  const MAX_UPLOAD = 25 * 1024 * 1024
   const hub = createHub()
   const remote = createRemote({ port: () => ctx.webServer.port, mountPath: base, logger })
   const push = await createPush({
@@ -502,6 +504,20 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 200, { routines: await routineList() })
     },
 
+    // A file the person attaches to a message. It lands in the workspace's
+    // inbox/ folder, where the agent can read it like any other file.
+    'POST uploads': async (req, res) => {
+      const given = new URL(req.url, 'http://duet.invalid').searchParams.get('name') ?? 'file'
+      // Keep the name recognisable but inert: no path parts, no leading dot.
+      const safe = given.normalize('NFKD').replace(/[^\w.\- ]+/g, '').trim().replace(/\s+/g, '-').replace(/^\.+/, '').slice(-80) || 'file'
+      const bytes = await readBytes(req, MAX_UPLOAD)
+      if (bytes.length === 0) return sendJson(res, 400, { error: 'the file is empty' })
+      const name = `${Date.now().toString(36)}-${safe}`
+      await mkdir(join(workspacePath, 'inbox'), { recursive: true })
+      await writeFile(join(workspacePath, 'inbox', name), bytes, { flag: 'wx', mode: 0o600 })
+      sendJson(res, 201, { path: `inbox/${name}`, name: given, size: bytes.length })
+    },
+
     'GET push': async (_req, res) => {
       sendJson(res, 200, { publicKey: push.publicKey, devices: push.count })
     },
@@ -629,8 +645,10 @@ export async function apply(ctx, config = {}) {
     if (route === undefined) return sendJson(res, 405, { error: 'method not allowed' })
     // A state-changing request must come from this app's own page: a JSON
     // content type cannot be sent cross-site without a CORS preflight.
-    if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith('application/json')) {
-      return sendJson(res, 415, { error: 'application/json required' })
+    // An upload is raw bytes; that content type needs a preflight as well.
+    const wanted = path === 'uploads' ? 'application/octet-stream' : 'application/json'
+    if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith(wanted)) {
+      return sendJson(res, 415, { error: `${wanted} required` })
     }
     try {
       await route.handler(req, res, route.regex.exec(path).slice(1).map(decodeURIComponent))

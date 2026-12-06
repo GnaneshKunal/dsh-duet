@@ -181,6 +181,17 @@ export const api = {
   remote: () => request<Remote>('GET', 'remote'),
   setRemote: (on: boolean) => request<Remote>('POST', 'remote', { on }),
   remoteLink: () => request<{ url: string; signInUrl?: string }>('GET', 'remote/link'),
+  upload: async (file: File) => {
+    const response = await fetch(`api/uploads?name=${encodeURIComponent(file.name)}`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: file,
+    })
+    const body = await response.json().catch(() => ({})) as { path?: string; error?: string }
+    if (!response.ok || body.path === undefined) throw new ApiError(response.status, body.error ?? `Upload failed (${response.status})`)
+    return body.path
+  },
   computer: () => request<ComputerState>('GET', 'computer'),
   jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),
   stopJob: (id: string) => request<{ result: string }>('POST', `jobs/${encodeURIComponent(id)}/stop`, {}),
