@@ -40,6 +40,8 @@ function useOffline() {
 export function App() {
   const [boot, setBoot] = useState<Bootstrap | undefined>(() => recall<Bootstrap>('boot'))
   const [offline, setOffline] = useOffline()
+  /** The channel list came from the host in this visit, not from what the device saved. */
+  const [synced, setSynced] = useState(false)
   const [failure, setFailure] = useState<{ status: number; message: string }>()
   const [tab, setTab] = useState<Tab>('chat')
   const [channelId, setChannelId] = useState<string | undefined>(() => (recall<Bootstrap>('boot') === undefined ? undefined : localStorage.getItem(LAST_CHANNEL) ?? undefined))
@@ -111,7 +113,7 @@ export function App() {
     source.addEventListener('notify', event => { if (document.hidden) void showNote(JSON.parse((event as MessageEvent<string>).data) as Note) })
     source.addEventListener('approvals', event => setApprovals(JSON.parse((event as MessageEvent<string>).data) as Approval[]))
     source.addEventListener('tasks', event => setTasks(JSON.parse((event as MessageEvent<string>).data) as Task[]))
-    source.addEventListener('channels', event => setChannels(JSON.parse((event as MessageEvent<string>).data) as Channel[]))
+    source.addEventListener('channels', event => { setChannels(JSON.parse((event as MessageEvent<string>).data) as Channel[]); setSynced(true) })
     source.addEventListener('open', () => setOffline(false))
     source.addEventListener('error', () => { if (!document.hidden) setOffline(true) })
     source.addEventListener('rev', event => setRev(Number((event as MessageEvent<string>).data)))
@@ -123,6 +125,7 @@ export function App() {
       setBoot(value)
       setOffline(false)
       setChannels(value.channels)
+      setSynced(true)
       const remembered = localStorage.getItem(LAST_CHANNEL)
       const initial = value.channels.find(c => c.id === remembered) ?? value.channels.find(c => c.main) ?? value.channels[0]
       setChannelId(current => (value.channels.some(c => c.id === current) ? current : initial?.id))
@@ -144,8 +147,8 @@ export function App() {
 
   // The open channel was removed somewhere else: fall back to the main thread.
   useEffect(() => {
-    if (channels.length > 0 && channelId !== undefined && channel === undefined) setChannelId(channels.find(c => c.main)?.id)
-  }, [channels, channelId, channel])
+    if (synced && channels.length > 0 && channelId !== undefined && channel === undefined) setChannelId(channels.find(c => c.main)?.id)
+  }, [synced, channels, channelId, channel])
 
   // A reply counts as read while its channel is the one on screen.
   const watching = tab === 'chat' ? channel : undefined

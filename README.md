@@ -14,6 +14,12 @@ This is an independent project. It is not affiliated with or endorsed by
 DeepSeek or any other company. It is early (`0.0.1`) and built against one dsh
 version, `0.2.3-alpha.4`.
 
+<p>
+  <img src="docs/screenshots/chat.png" width="250" alt="A channel: a question and the agent's day-by-day answer" />
+  <img src="docs/screenshots/tasks.png" width="250" alt="The Tasks tab with one task ready for review" />
+  <img src="docs/screenshots/make.png" width="250" alt="The Make tab listing a finished document" />
+</p>
+
 ## What it does
 
 - **Chat and channels.** A main thread ("Everything") plus channels. Each
@@ -39,6 +45,10 @@ version, `0.2.3-alpha.4`.
   it is still writing, and listens again.
 - **Phone.** Installable to the home screen, with touch gestures,
   notifications and a QR code for signing in over Tailscale.
+- **Offline-friendly.** The app and your recent conversations are kept on the
+  device, so it opens at once and still opens when the computer is unreachable.
+- **A way in from dsh.** The stock dsh app gets a Duet link at the foot of its
+  sidebar; Duet's account menu links back.
 - **Live.** Every open page follows changes as they happen; nothing needs a
   refresh.
 
@@ -127,6 +137,25 @@ working provider (add `@deepseek-ai/dsh-read-aloud-bundle`). Otherwise a Mac
 host speaks with a system voice through `say`, and as a last resort the phone
 or browser uses its own voice.
 
+## Installed app and offline use
+
+Duet is a web app you can install: Add to Home Screen on a phone, or the
+install button in a desktop browser's address bar.
+
+- A service worker keeps the page, scripts, styles and fonts on the device.
+  A page load asks the host first and falls back to the saved copy after 2.5
+  seconds or when the host cannot be reached, so a new build shows up on the
+  next load.
+- The page keeps the channel list, the task list and the last 80 items of up
+  to 24 recently opened threads in the browser's storage. It starts from
+  those and replaces them when the host answers, which is what makes opening
+  the app and switching channels immediate.
+- While the host is unreachable a chip says "Offline · showing saved". You can
+  read; sending needs the host, and a message that fails is marked "Not sent".
+- The saved copy is removed when the host says you are signed out. It is not
+  encrypted, so it is as private as the browser profile it lives in.
+- The API and the sign-in page are never cached.
+
 ## Notifications
 
 With permission, a hidden page shows a notification for a finished reply, a
@@ -141,6 +170,10 @@ text from your own host with the login cookie. Push needs HTTPS or localhost.
   dsh login, except the sign-in page described above.
 - **Web app** (`web/`): Vite, React and TypeScript, built to `web/dist` and
   served by the plugin.
+- **dsh sidebar link** (`client.js`): the package's browser half for the stock
+  dsh app, declared under `dsh.client` in `package.json`. It registers one link
+  in the sidebar's `sidebar.footer.action` seat. It is written by hand in the
+  module format dsh's client loader expects, so it has no build step.
 
 | Feature | dsh piece it uses |
 |---|---|
@@ -191,6 +224,9 @@ Open the printed login URL once, then go to `/duet/` on that host.
 - The rules for tasks, channels and attachments live in the workspace
   `AGENTS.md`, which is seeded once. An older workspace needs new sections
   added by hand (see `src/host/seed.js`).
+- The dsh sidebar link always points at `duet/` next to the dsh page; it does
+  not follow a changed `path` setting.
+- Nothing is queued while offline: a message written then has to be sent again.
 - Servers loaded directly with `dsh-mcp-client`, rather than through the MCP
   manager, work for the agent but are not listed under Connectors.
 
