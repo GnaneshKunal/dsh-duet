@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Laptop, ListChecks, MessageCircle, SquarePen } from 'lucide-react'
-import { ApiError, api, type Approval, type Bootstrap, type Channel, type Task } from './api'
+import { ApiError, api, type Approval, type Bootstrap, type Channel, type Note, type Task } from './api'
+import { showNote, useNotifications, type NotifyState } from './notify'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
 import { Chat } from './views/Chat'
@@ -36,15 +37,57 @@ export function App() {
     try { return JSON.parse(localStorage.getItem(SEEN) ?? '{}') as Record<string, number> } catch { return {} }
   })
 
+  const notifications = useNotifications()
+
+  /** Open the thread a notification points at. */
+  const openTarget = useCallback((target?: Note['target']) => {
+    if (target === undefined) return
+    if (target.kind === 'task') { setTaskId(target.id); setTab('tasks'); return }
+    setChannelId(target.id)
+    setTab('chat')
+  }, [])
+
+  // A tapped notification: either this page was opened with a target, or the
+  // service worker points an already open page at it.
+  useEffect(() => {
+    const match = /^#(task|channel)=(.+)$/.exec(location.hash)
+    if (match !== null) {
+      openTarget({ kind: match[1] as 'task' | 'channel', id: decodeURIComponent(match[2]) })
+      history.replaceState(null, '', location.pathname)
+    }
+    if (!('serviceWorker' in navigator)) return
+    const onMessage = (event: MessageEvent) => { if (event.data?.type === 'open') openTarget(event.data.target as Note['target']) }
+    navigator.serviceWorker.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage)
+  }, [openTarget])
+
   // App-level updates: what is waiting on the person, across every channel.
   useEffect(() => {
-    const source = new EventSource(api.streamUrl)
+    let source: EventSource | undefined
+    const connect = () => {
+      source = new EventSource(api.streamUrl)
+      listen(source)
+    }
+    // A phone freezes a hidden page without closing its connection, and the
+    // host would keep sending here instead of pushing. Hang up when hidden.
+    const phone = matchMedia('(pointer: coarse)').matches
+    const onVisibility = () => {
+      if (!phone) return
+      if (document.hidden) { source?.close(); source = undefined } else if (source === undefined) connect()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    connect()
+    return () => { document.removeEventListener('visibilitychange', onVisibility); source?.close() }
+  }, [])
+
+  function listen(source: EventSource) {
+    // The person is looking at Duet: the unread markers are enough.
+    source.addEventListener('notify', event => { if (document.hidden) void showNote(JSON.parse((event as MessageEvent<string>).data) as Note) })
     source.addEventListener('approvals', event => setApprovals(JSON.parse((event as MessageEvent<string>).data) as Approval[]))
     source.addEventListener('tasks', event => setTasks(JSON.parse((event as MessageEvent<string>).data) as Task[]))
     source.addEventListener('channels', event => setChannels(JSON.parse((event as MessageEvent<string>).data) as Channel[]))
     source.addEventListener('rev', event => setRev(Number((event as MessageEvent<string>).data)))
-    return () => source.close()
-  }, [])
+  }
 
   useEffect(() => {
     api.bootstrap().then(value => {
@@ -152,6 +195,7 @@ export function App() {
               <div className="popover" role="menu">
                 <div className="popover-title">{boot.machine.user}</div>
                 <div className="popover-sub">{boot.machine.hostname}</div>
+                <NotifyRow notifications={notifications} />
                 <a className="popover-link" href="/" role="menuitem">Open the dsh app</a>
               </div>
             )}
@@ -232,6 +276,37 @@ function SignedOut({ failure }: { failure: { status: number; message: string } }
       {signedOut
         ? <a className="button" href="/">Open dsh</a>
         : <button className="button" onClick={() => location.reload()}>Try again</button>}
+    </div>
+  )
+}
+
+const NOTIFY_TEXT: Record<NotifyState, string> = {
+  unsupported: 'Not available in this browser. On an iPhone, add Duet to the Home Screen first.',
+  off: 'Off',
+  blocked: 'Blocked in this browser\'s site settings',
+  page: 'On while Duet is open',
+  push: 'On for this device',
+}
+
+function NotifyRow({ notifications }: { notifications: ReturnType<typeof useNotifications> }) {
+  const { state, error, enable, disable } = notifications
+  const [tested, setTested] = useState<string>()
+  return (
+    <div className="popover-block">
+      <div className="popover-row">
+        <span><b>Notifications</b><small>{NOTIFY_TEXT[state]}</small></span>
+        {(state === 'off' || state === 'page') && <button className="mini" onClick={() => void enable()}>Turn on</button>}
+        {state === 'push' && <button className="mini quiet" onClick={() => void disable()}>Turn off</button>}
+      </div>
+      {state === 'push' && (
+        <button className="popover-link as-button" onClick={() => {
+          setTested('Sending…')
+          api.pushTest().then(r => setTested(r.sent > 0 ? 'Sent. It should arrive in a few seconds.' : 'The push service did not accept it.'))
+            .catch((failure: unknown) => setTested(failure instanceof Error ? failure.message : String(failure)))
+        }}>Send a test</button>
+      )}
+      {tested !== undefined && <small className="popover-note">{tested}</small>}
+      {error !== undefined && <small className="popover-note" role="alert">{error}</small>}
     </div>
   )
 }

@@ -383,3 +383,13 @@ h1, h2, p { margin: 0; }
 .file-row svg { flex: none; color: var(--soft); }
 .file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (hover: hover) { .file-row:hover, .job-toggle:hover { background: var(--bubble); } }
+
+/* ---------- notifications row ---------- */
+
+.popover-block { margin-top: 12px; padding-top: 12px; border-top: 0.5px solid var(--line); }
+.popover-row { display: flex; align-items: center; gap: 12px; }
+.popover-row > span { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 15px; }
+.popover-row b { font-weight: 500; }
+.popover-row small, .popover-note { color: var(--soft); font-size: 13px; }
+.popover-note { display: block; margin-top: 6px; }
+.popover-link.as-button { width: 100%; margin-top: 10px; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; text-align: left; text-decoration: underline; cursor: pointer; }

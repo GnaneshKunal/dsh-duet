@@ -49,11 +49,21 @@ Working: main thread, channels, streaming chat, stop, approval cards, tasks
 (own thread per task, live status, started from the Tasks tab or by the agent
 with `start_task`, reported back into the channel when finished), channels
 created by the agent with `create_channel`, Make (files in `made/`), routines
-(dsh's scheduler), persona and shared memory. Every open page follows changes
-live: channels, working and unread markers, tasks, files and routines.
+(dsh's scheduler), Computer (machine facts, live work, background jobs from
+dsh's job registry with output and stop, workspace files), persona and shared
+memory. Every open page follows changes live.
 
-Not built yet: dictation and voice, computer view, notifications, connectors
-view, attachments, per-channel rules.
+Notifications: the page is installable (manifest and service worker). With
+permission, an open but hidden page shows a notification for a finished reply,
+a finished task or an approval request. With no page connected the host sends
+a Web Push. The push carries no payload; the service worker fetches the text
+from this host with the login cookie. Push needs HTTPS or localhost, and on an
+iPhone the page must first be added to the Home Screen. Delivery to a real
+device has not been tested yet. `pushContact` in the plugin config sets the
+VAPID contact (default `mailto:duet@example.com`).
+
+Not built yet: dictation and voice, connectors view, attachments, per-channel
+rules.
 
 Known: schedules live in the shared dsh home, so a routine created on the
 `duet-dev` host is also visible to the main `web` host. The task and channel

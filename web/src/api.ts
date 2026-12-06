@@ -98,6 +98,14 @@ export interface ComputerState {
   files: MadeFile[]
 }
 
+export interface Note {
+  id: string
+  title: string
+  body: string
+  tag: string
+  target?: { kind: 'task' | 'channel'; id: string }
+}
+
 export interface Approval {
   id: string
   channelId?: string
@@ -152,6 +160,10 @@ export const api = {
   routines: () => request<{ routines: Routine[] }>('GET', 'routines'),
   routineAction: (id: string, action: 'pause' | 'resume' | 'run' | 'delete') =>
     request<{ routines: Routine[] }>('POST', `routines/${encodeURIComponent(id)}`, { action }),
+  pushInfo: () => request<{ publicKey: string; devices: number }>('GET', 'push'),
+  pushSubscribe: (endpoint: string) => request<{ devices: number }>('POST', 'push/subscribe', { endpoint }),
+  pushUnsubscribe: (endpoint: string) => request<{ devices: number }>('POST', 'push/unsubscribe', { endpoint }),
+  pushTest: () => request<{ sent: number; devices: number }>('POST', 'push/test', {}),
   computer: () => request<ComputerState>('GET', 'computer'),
   jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),
   stopJob: (id: string) => request<{ result: string }>('POST', `jobs/${encodeURIComponent(id)}/stop`, {}),

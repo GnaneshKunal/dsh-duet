@@ -9,9 +9,11 @@
  * reaches a handler with a valid login cookie from an admitted host/origin.
  */
 
+import { randomUUID } from 'node:crypto'
 import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createPush } from './src/host/push.js'
 import { createComputer } from './src/host/computer.js'
 import { createApprovals } from './src/host/approvals.js'
 import { createHostApi } from './src/host/hostapi.js'
@@ -48,6 +50,24 @@ export async function apply(ctx, config = {}) {
   })
 
   const hub = createHub()
+  const push = await createPush({
+    file: join(dshHome(), 'state', 'duet', 'push.json'),
+    contact: typeof config?.pushContact === 'string' ? config.pushContact : 'mailto:duet@example.com',
+    logger,
+  })
+
+  /** Recent notifications a woken service worker has not collected yet. */
+  let pendingNotes = []
+  /**
+   * Tell the person something needs them or is ready. Open pages decide for
+   * themselves whether to show it; with no page connected, wake the phone.
+   */
+  function notify({ title, body, tag, target }) {
+    const note = { id: randomUUID(), title, body: clip(plain(body ?? ''), 180), tag, target, time: Date.now() }
+    if (hub.size > 0) return hub.broadcast('notify', note)
+    pendingNotes = [...pendingNotes.filter(n => n.tag !== tag), note].slice(-5)
+    if (push.count > 0) void push.wake()
+  }
   const made = createMade(join(workspacePath, 'made'))
   const files = createMade(workspacePath)
 
@@ -73,6 +93,8 @@ export async function apply(ctx, config = {}) {
     if (store.patchTask(id, patch) !== undefined) hub.broadcast('tasks', taskList())
   }
 
+  /** Latest reply per channel in the turn that is running. */
+  const channelReply = new Map()
   /** Channels whose agent is in a turn right now; not worth persisting. */
   const runningChannels = new Set()
   const publicChannel = c => ({
@@ -124,15 +146,29 @@ export async function apply(ctx, config = {}) {
       case 'turn/start':
         runningChannels.add(channel.id)
         return pushChannels()
-      case 'assistant/message':
-        if (textOf(event.data?.message?.content).length === 0) return
+      case 'assistant/message': {
+        const text = textOf(event.data?.message?.content)
+        if (text.length === 0) return
+        channelReply.set(channel.id, text)
         channel.lastAt = Date.now()
         void store.save()
         return pushChannels()
-      case 'turn/end':
+      }
+      case 'turn/end': {
         runningChannels.delete(channel.id)
         pushChannels()
-        return pushRev()
+        pushRev()
+        const reply = channelReply.get(channel.id)
+        channelReply.delete(channel.id)
+        if (reply !== undefined && event.data?.reason?.kind === 'completed') {
+          notify({
+            title: channel.main ? 'Duet' : `#${channel.name}`,
+            body: reply,
+            tag: `channel:${channel.id}`,
+            target: { kind: 'channel', id: channel.id },
+          })
+        }
+      }
     }
   })
 
@@ -155,6 +191,11 @@ export async function apply(ctx, config = {}) {
       case 'turn/end':
         patchTask(task.id, { status: task.status === 'done' ? 'done' : 'review' })
         pushRev()
+        // The first finish is announced by the channel's own message; later
+        // turns in the task thread are announced here.
+        if (task.reported === true && event.data?.reason?.kind === 'completed') {
+          notify({ title: task.title, body: task.note, tag: `task:${task.id}`, target: { kind: 'task', id: task.id } })
+        }
         if (event.data?.reason?.kind === 'completed') void reportBack(task)
     }
   })
@@ -183,6 +224,8 @@ export async function apply(ctx, config = {}) {
       logger.warn(`duet: could not report task ${task.id} to its channel (${host.failure(error).message})`)
     })
   }
+
+  const announcedApprovals = new Set()
 
   /** Create a task with its own session and hand it the work. */
   async function startTask({ title, text, channelId, fromSessionId, clientTimeZone }) {
@@ -257,7 +300,20 @@ export async function apply(ctx, config = {}) {
   const approvals = createApprovals({
     ownerOf,
     labelFor: (sessionId, callId) => recentCalls.get(`${sessionId}:${callId}`),
-    onChange: () => hub.broadcast('approvals', approvals.list()),
+    onChange: () => {
+      const list = approvals.list()
+      hub.broadcast('approvals', list)
+      for (const approval of list) {
+        if (announcedApprovals.has(approval.id)) continue
+        announcedApprovals.add(approval.id)
+        notify({
+          title: 'Needs your OK',
+          body: approval.action,
+          tag: `approval:${approval.id}`,
+          target: approval.taskId !== undefined ? { kind: 'task', id: approval.taskId } : { kind: 'channel', id: approval.channelId },
+        })
+      }
+    },
   })
   ctx.on('approval/request', approvals.answer, { prepend: true })
   ctx.effect(() => () => approvals.dispose(), 'duet: pending approvals')
@@ -421,6 +477,34 @@ export async function apply(ctx, config = {}) {
       }
       pushRev()
       sendJson(res, 200, { routines: await routineList() })
+    },
+
+    'GET push': async (_req, res) => {
+      sendJson(res, 200, { publicKey: push.publicKey, devices: push.count })
+    },
+
+    'POST push/subscribe': async (req, res) => {
+      const body = await readJson(req)
+      if (!await push.subscribe(body.endpoint)) return sendJson(res, 400, { error: 'not a browser push endpoint' })
+      sendJson(res, 200, { devices: push.count })
+    },
+
+    'POST push/unsubscribe': async (req, res) => {
+      const body = await readJson(req)
+      if (typeof body.endpoint === 'string') await push.unsubscribe(body.endpoint)
+      sendJson(res, 200, { devices: push.count })
+    },
+
+    'POST push/test': async (_req, res) => {
+      pendingNotes = [...pendingNotes, { id: randomUUID(), title: 'Duet', body: 'Notifications are working on this device.', tag: 'duet-test', time: Date.now() }].slice(-5)
+      sendJson(res, 200, { sent: await push.wake(), devices: push.count })
+    },
+
+    // Collected by the service worker after a push woke it.
+    'GET notifications/pending': async (_req, res) => {
+      const notifications = pendingNotes
+      pendingNotes = []
+      sendJson(res, 200, { notifications })
     },
 
     'GET computer': async (_req, res) => {
