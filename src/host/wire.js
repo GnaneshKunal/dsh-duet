@@ -37,6 +37,8 @@ export function toolLabel(name, rawArgs) {
       return clip(pick('command', 'cmd') ?? name)
     case 'start_task':
       return `Start task: ${pick('title') ?? ''}`.trim()
+    case 'create_channel':
+      return `Create channel: #${pick('name') ?? ''}`
     case 'skill':
       return `Skill: ${pick('name') ?? ''}`.trim()
     default: {

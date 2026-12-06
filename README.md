@@ -46,13 +46,16 @@ Duet is a face on dsh. The plugin owns only what dsh has no concept of
 ## Status
 
 Working: main thread, channels, streaming chat, stop, approval cards, tasks
-(own thread per task, live status), Make (files in `made/`), routines (created
-by the agent through dsh's scheduler; listed, paused, run and deleted from the
-Tasks tab), persona and shared memory.
+(own thread per task, live status, started from the Tasks tab or by the agent
+with `start_task`, reported back into the channel when finished), channels
+created by the agent with `create_channel`, Make (files in `made/`), routines
+(dsh's scheduler), persona and shared memory. Every open page follows changes
+live: channels, working and unread markers, tasks, files and routines.
 
 Not built yet: dictation and voice, computer view, notifications, connectors
-view, attachments, tasks started by the agent from a chat message, per-channel
-rules.
+view, attachments, per-channel rules.
 
 Known: schedules live in the shared dsh home, so a routine created on the
-`duet-dev` host is also visible to the main `web` host.
+`duet-dev` host is also visible to the main `web` host. The task and channel
+rules live in the workspace `AGENTS.md`, which is seeded once and never
+overwritten; an existing workspace needs those sections added by hand.

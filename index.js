@@ -164,7 +164,21 @@ export async function apply(ctx, config = {}) {
   }
 
   const isChannelSession = sessionId => store.channels.some(c => c.sessionId === sessionId)
-  const taskTool = await registerTaskTool(ctx, { isChannelSession, startTask }).catch(error => {
+  /** Create a channel, from the page or from the agent. Names are unique, ignoring case. */
+  async function createChannel({ name: rawName, firstMessage }) {
+    const channelName = String(rawName ?? '').trim().replace(/^#+/, '').slice(0, 60)
+    if (channelName.length === 0) throw new Error('name is required')
+    const existing = store.channels.find(c => c.name.toLowerCase() === channelName.toLowerCase())
+    if (existing !== undefined) return { channel: publicChannel(existing), existing: true }
+    const sessionId = await host.createSession(`Duet · ${channelName}`)
+    const channel = await store.addChannel({ name: channelName, sessionId })
+    taskTool.refresh(sessionId)
+    pushChannels()
+    if (firstMessage !== undefined) await host.prompt(sessionId, firstMessage)
+    return { channel: publicChannel(channel), existing: false }
+  }
+
+  const taskTool = await registerTaskTool(ctx, { isChannelSession, startTask, createChannel }).catch(error => {
     // Chat still works without it; tasks can be added from the Tasks tab.
     logger.warn(`duet: start_task tool unavailable (${error instanceof Error ? error.message : String(error)})`)
     return { refresh() {} }
@@ -287,13 +301,10 @@ export async function apply(ctx, config = {}) {
 
     'POST channels': async (req, res) => {
       const body = await readJson(req)
-      const channelName = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : ''
-      if (channelName.length === 0) return sendJson(res, 400, { error: 'name is required' })
-      const sessionId = await host.createSession(`Duet · ${channelName}`)
-      const channel = await store.addChannel({ name: channelName, sessionId })
-      taskTool.refresh(sessionId)
-      pushChannels()
-      sendJson(res, 201, { channel: publicChannel(channel) })
+      if (typeof body.name !== 'string' || body.name.trim().length === 0) return sendJson(res, 400, { error: 'name is required' })
+      const result = await createChannel({ name: body.name })
+      if (result.existing) return sendJson(res, 409, { error: `#${result.channel.name} already exists` })
+      sendJson(res, 201, { channel: result.channel })
     },
 
     'PATCH channels/:id': async (req, res, [id]) => {

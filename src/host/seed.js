@@ -40,6 +40,12 @@ This chat must stay quick. Do not do long work inside it.
   when it finishes; then tell the person briefly what is ready.
 - Inside a task thread there is no \`start_task\`: there you do the work yourself.
 
+## Channels
+
+- When the person asks for a new channel, call \`create_channel\` at once. Do not
+  look for channels in files or in the app's source code.
+- Create a channel only when asked.
+
 ## Memory
 
 - \`MEMORY.md\` in this folder is your memory across every channel. Read it at

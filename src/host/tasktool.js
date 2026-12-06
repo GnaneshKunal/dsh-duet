@@ -18,7 +18,9 @@ const DESCRIPTION = [
   'After starting a task, tell the person in one line what you handed off, and do not do the same work yourself.',
 ].join(' ')
 
-export async function registerTaskTool(ctx, { isChannelSession, startTask }) {
+export const CHANNEL_TOOL = 'create_channel'
+
+export async function registerTaskTool(ctx, { isChannelSession, startTask, createChannel }) {
   const [{ defineTool }, { AgentToolRegistry }] = await Promise.all([
     hostImport('@deepseek-ai/dsh-tools'),
     hostImport('@deepseek-ai/dsh-tools/pipeline'),
@@ -30,7 +32,7 @@ export async function registerTaskTool(ctx, { isChannelSession, startTask }) {
   const sync = agent => {
     const sessionId = agent?.session?.id
     if (typeof sessionId !== 'string') return
-    registry.set(agent, isChannelSession(sessionId) ? [TOOL_NAME] : [])
+    registry.set(agent, isChannelSession(sessionId) ? [TOOL_NAME, CHANNEL_TOOL] : [])
   }
 
   ctx.effect(() => registry.register(defineTool({
@@ -56,6 +58,29 @@ export async function registerTaskTool(ctx, { isChannelSession, startTask }) {
       return `Started task "${task.title}" (id ${task.id}). It is running in its own thread; you will get a message here when it finishes.`
     },
   })), 'duet: start_task tool')
+
+  ctx.effect(() => registry.register(defineTool({
+    name: CHANNEL_TOOL,
+    description: 'Create a new channel in the person\'s Duet app: a separate conversation for one topic, sharing the same memory and files. Use it ONLY when the person asks for a channel. It appears in their channel list at once. Give first_message to start the conversation there, written as a complete request because the new channel cannot see this one.',
+    parameters: {
+      name: { type: 'string', required: true, description: 'Short lowercase name without #, for example "payments" or "trip-planning".' },
+      first_message: { type: 'string', description: 'Optional. A self-contained message to start the new channel with.' },
+    },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    },
+    async execute(args, exec) {
+      const sessionId = exec.agent?.session?.id
+      if (typeof sessionId !== 'string' || !isChannelSession(sessionId)) {
+        throw new Error(`${CHANNEL_TOOL} is only available in a Duet channel`)
+      }
+      const first = typeof args.first_message === 'string' ? args.first_message.trim() : ''
+      const result = await createChannel({ name: String(args.name), firstMessage: first.length > 0 ? first : undefined })
+      if (result.existing) return `A channel named #${result.channel.name} already exists; nothing was created.`
+      return `Created channel #${result.channel.name}.${first.length > 0 ? ' It has started on the first message.' : ''} Tell the person it is in their channel list.`
+    },
+  })), 'duet: create_channel tool')
 
   ctx.effect(() => ctx.tools.include(registry), 'duet: task tool registry')
   ctx.on('agent/created', ({ agent }) => { sync(agent) })
