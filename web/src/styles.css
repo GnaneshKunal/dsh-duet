@@ -510,7 +510,10 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 
 /* ---------- voice mode ---------- */
 
+/* The bar makes the dock taller, so the conversation ends that much higher. */
+.scroll:has(+ .dock .voice) { padding-bottom: calc(var(--safe-bottom) + 276px); }
 .voice {
+  pointer-events: auto;
   display: flex; align-items: center; gap: 14px;
   max-width: 720px; margin: 0 auto 10px; padding: 10px 12px 10px 14px;
   border-radius: 22px; background: var(--card); box-shadow: var(--lift); animation: fade 0.2s ease;

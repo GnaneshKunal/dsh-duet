@@ -30,8 +30,9 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
   // Stay at the bottom while new content arrives, unless the reader scrolled up.
   useLayoutEffect(() => {
     const element = scroller.current
-    if (element !== null && pinned.current) element.scrollTop = element.scrollHeight
-  }, [thread.items, thread.streaming, thread.running, approvals.length])
+    // While talking nobody is scrolling by hand, so the newest words always stay in view.
+    if (element !== null && (pinned.current || voice)) element.scrollTop = element.scrollHeight
+  }, [thread.items, thread.streaming, thread.running, approvals.length, voice])
 
   useEffect(() => { pinned.current = true }, [kind, id])
 
