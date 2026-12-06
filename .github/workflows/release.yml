@@ -30,11 +30,19 @@ jobs:
           fi
       # prepublishOnly installs and builds the web app before packing.
       - name: Publish to npm
-        run: npm publish --provenance --access public
+        run: |
+          name="$(node -p 'require("./package.json").name')"
+          # A version published by hand is left alone; the release is still created.
+          if npm view "$name@${GITHUB_REF_NAME#v}" version >/dev/null 2>&1; then
+            echo "$name@${GITHUB_REF_NAME#v} is already on npm; skipping publish"
+          else
+            npm publish --provenance --access public
+          fi
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
       - name: Create the GitHub release
         run: |
+          (cd web && npm ci && npm run build)
           npm pack --ignore-scripts
           gh release create "$GITHUB_REF_NAME" ./*.tgz --title "$GITHUB_REF_NAME" --generate-notes
         env:

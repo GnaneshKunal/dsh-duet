@@ -230,6 +230,8 @@ a version, set it in `package.json`, commit, then push a matching tag:
 the web app, publishes `@gnanesh/dsh-duet` to npm with provenance and creates
 the GitHub release. It needs a repository secret named `NPM_TOKEN` holding an
 npm automation token that may publish to the `@gnanesh` scope.
+A version already published by hand (`npm publish --access public`) is skipped,
+and the tag then only creates the GitHub release.
 
 ## Known limits
 
