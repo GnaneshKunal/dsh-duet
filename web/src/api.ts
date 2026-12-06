@@ -204,6 +204,18 @@ export const api = {
   },
   connectors: () => request<{ available: boolean; connectors: Connector[] }>('GET', 'connectors'),
   restartConnector: (name: string) => request<{ ok: boolean }>('POST', `connectors/${encodeURIComponent(name)}/restart`, {}),
+  dictation: () => request<{ available: boolean; maxSeconds?: number }>('GET', 'dictation'),
+  transcribe: async (wav: Blob) => {
+    const response = await fetch('api/dictation', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: wav,
+    })
+    const body = await response.json().catch(() => ({})) as { text?: string; error?: string }
+    if (!response.ok) throw new ApiError(response.status, body.error ?? `Dictation failed (${response.status})`)
+    return body.text ?? ''
+  },
   computer: () => request<ComputerState>('GET', 'computer'),
   jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),
   stopJob: (id: string) => request<{ result: string }>('POST', `jobs/${encodeURIComponent(id)}/stop`, {}),

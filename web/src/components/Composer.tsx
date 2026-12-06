@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
-import { ArrowUp, AudioLines, FileText, Mic, Plus, Square, X } from 'lucide-react'
+import { ArrowUp, AudioLines, Check, FileText, Mic, Plus, Square, X } from 'lucide-react'
+import { useDictation } from '../dictation'
 import { api } from '../api'
 import { withAttachments } from '../attachments'
 
@@ -28,6 +29,11 @@ export function Composer({ placeholder, running, disabled, onSend, onStop }: Pro
   const [files, setFiles] = useState<Attachment[]>([])
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
+  // Dictated words join the draft; the person still decides when to send.
+  const dictation = useDictation(heard => {
+    setText(current => (current.trim().length === 0 ? heard : `${current.trimEnd()} ${heard}`))
+    area.current?.focus()
+  })
 
   const uploading = files.some(f => f.path === undefined && f.error === undefined)
   const ready = files.filter(f => f.path !== undefined)
@@ -78,6 +84,31 @@ export function Composer({ placeholder, running, disabled, onSend, onStop }: Pro
   // Touch keyboards use Return for a new line; the button sends.
   const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 
+  if (dictation.state === 'recording' || dictation.state === 'transcribing') {
+    const recording = dictation.state === 'recording'
+    return (
+      <div className="composer-wrap">
+        <div className="composer recording" role="status" aria-live="polite">
+          <button className="composer-icon" aria-label="Cancel dictation" disabled={!recording} onClick={dictation.cancel}><X size={22} /></button>
+          <div className="recording-body">
+            {recording ? (
+              <>
+                <span className="recording-dot" />
+                <span className="recording-bars" aria-hidden="true">
+                  {[0.55, 0.85, 1, 0.7, 0.9, 0.6, 0.8].map((weight, index) => (
+                    <i key={index} style={{ transform: `scaleY(${Math.max(0.12, dictation.level * weight)})` }} />
+                  ))}
+                </span>
+                <span className="recording-time">{Math.floor(dictation.seconds / 60)}:{String(dictation.seconds % 60).padStart(2, '0')}</span>
+              </>
+            ) : <span className="recording-note">Writing it down…</span>}
+          </div>
+          <button className="composer-go" aria-label="Finish dictation" disabled={!recording} onClick={dictation.stop}><Check size={22} strokeWidth={2.4} /></button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div className="composer-wrap">
       {files.length > 0 && (
@@ -115,8 +146,14 @@ export function Composer({ placeholder, running, disabled, onSend, onStop }: Pro
             }
           }}
         />
-        {!canSend && files.length === 0 && (
-          <button className="composer-icon" disabled title="Dictation is not available yet" aria-label="Dictate">
+        {(
+          <button
+            className="composer-icon"
+            disabled={disabled || !dictation.available || dictation.state !== 'idle'}
+            title={dictation.available ? 'Dictate' : 'Dictation is not set up on this computer'}
+            aria-label="Dictate"
+            onClick={() => void dictation.start()}
+          >
             <Mic size={24} strokeWidth={1.7} />
           </button>
         )}
@@ -130,6 +167,7 @@ export function Composer({ placeholder, running, disabled, onSend, onStop }: Pro
           </button>
         )}
       </div>
+      {dictation.error !== undefined && <p className="dock-error" role="alert">{dictation.error}</p>}
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { api, type Approval, type Channel, type Routine, type Task } from '../ap
 import { Dots } from '../components/Glyphs'
 import { Chat } from './Chat'
 import { useBack } from '../touch'
+import { useDictation } from '../dictation'
 
 interface Props {
   tasks: Task[]
@@ -50,6 +51,8 @@ export function Tasks({ tasks, channels, approvals, scopeId, rev, channelId, ope
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+
+  const dictation = useDictation(heard => setText(current => (current.trim().length === 0 ? heard : `${current.trimEnd()} ${heard}`)))
 
   const waiting = new Set(approvals.map(a => a.taskId))
   const shown = (task: Task): Shown => (waiting.has(task.id) ? 'needs' : task.status)
@@ -138,7 +141,7 @@ export function Tasks({ tasks, channels, approvals, scopeId, rev, channelId, ope
         <form className="composer" onSubmit={add}>
           <input
             value={text}
-            placeholder="Add a task…"
+            placeholder={dictation.state === 'recording' ? 'Listening…' : dictation.state === 'transcribing' ? 'Writing it down…' : 'Add a task…'}
             aria-label="Add a task"
             disabled={busy}
             onChange={event => setText(event.target.value)}
@@ -146,12 +149,18 @@ export function Tasks({ tasks, channels, approvals, scopeId, rev, channelId, ope
           {text.trim().length > 0 ? (
             <button className="composer-go" type="submit" aria-label="Add task" disabled={busy}><ArrowUp size={22} strokeWidth={2.2} /></button>
           ) : (
-            <button className="composer-go" type="button" disabled title="Dictation is not available yet" aria-label="Dictate">
-              <Mic size={22} strokeWidth={2} />
+            <button
+              className={`composer-go${dictation.state === 'recording' ? ' live' : ''}`}
+              type="button"
+              disabled={!dictation.available || dictation.state === 'starting' || dictation.state === 'transcribing'}
+              aria-label={dictation.state === 'recording' ? 'Finish dictation' : 'Dictate a task'}
+              onClick={() => (dictation.state === 'recording' ? dictation.stop() : void dictation.start())}
+            >
+              {dictation.state === 'recording' ? <Check size={22} strokeWidth={2.4} /> : <Mic size={22} strokeWidth={2} />}
             </button>
           )}
         </form>
-        {error !== undefined && <p className="dock-error" role="alert">{error}</p>}
+        {(error ?? dictation.error) !== undefined && <p className="dock-error" role="alert">{error ?? dictation.error}</p>}
       </div>
     </>
   )

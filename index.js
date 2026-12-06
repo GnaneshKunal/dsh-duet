@@ -52,6 +52,8 @@ export async function apply(ctx, config = {}) {
   })
 
   const MAX_UPLOAD = 25 * 1024 * 1024
+  /** Routes whose body is raw bytes rather than JSON. */
+  const RAW_ROUTES = new Set(['uploads', 'dictation'])
   const hub = createHub()
   const remote = createRemote({ port: () => ctx.webServer.port, mountPath: base, logger })
   const push = await createPush({
@@ -569,6 +571,31 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 201, { path: `inbox/${name}`, name: given, size: bytes.length })
     },
 
+    // Dictation goes through dsh's speech service, with whatever recogniser
+    // the profile selected. The recording is not stored anywhere by Duet.
+    'GET dictation': async (_req, res) => {
+      try {
+        const catalog = await host.invoke('speech', 'catalog', {})
+        const provider = (catalog.providers ?? []).find(p => p.id === catalog.defaultProvider) ?? (catalog.providers ?? [])[0]
+        sendJson(res, 200, {
+          available: provider !== undefined,
+          provider: provider?.id,
+          maxSeconds: catalog.maxDurationSeconds,
+          maxBytes: catalog.maxAudioBytes,
+        })
+      } catch {
+        // The speech plugins are optional; without them the mic stays off.
+        sendJson(res, 200, { available: false })
+      }
+    },
+
+    'POST dictation': async (req, res) => {
+      const wav = await readBytes(req, 16 * 1024 * 1024)
+      if (wav.length < 44) return sendJson(res, 400, { error: 'the recording is empty' })
+      const result = await host.invoke('speech', 'transcribe', { request: { audioBase64: wav.toString('base64') } })
+      sendJson(res, 200, { text: typeof result?.text === 'string' ? result.text.trim() : '' })
+    },
+
     'GET push': async (_req, res) => {
       sendJson(res, 200, { publicKey: push.publicKey, devices: push.count })
     },
@@ -721,7 +748,7 @@ export async function apply(ctx, config = {}) {
     // A state-changing request must come from this app's own page: a JSON
     // content type cannot be sent cross-site without a CORS preflight.
     // An upload is raw bytes; that content type needs a preflight as well.
-    const wanted = path === 'uploads' ? 'application/octet-stream' : 'application/json'
+    const wanted = RAW_ROUTES.has(path) ? 'application/octet-stream' : 'application/json'
     if (req.method !== 'GET' && !String(req.headers['content-type'] ?? '').startsWith(wanted)) {
       return sendJson(res, 415, { error: `${wanted} required` })
     }

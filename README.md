@@ -93,7 +93,14 @@ bar steps aside while the keyboard is open.
 Connectors (Computer tab): lists dsh's MCP servers with their live state and a
 reconnect button. Adding and signing in stays in the dsh app's settings.
 
-Not built yet: dictation and voice.
+Dictation: the mic records in the page, resamples to the 16 kHz mono WAV that
+dsh's `speech.transcribe` Remote expects, and puts the recognised words into
+the draft. It needs `@deepseek-ai/dsh-experimental-voice-input-bundle` in the
+profile; the recogniser is whichever one the profile selects (the dev profile
+uses the local SenseVoice model, so no audio leaves the machine). Without the
+bundle the mic stays disabled.
+
+Not built yet: voice mode (spoken replies).
 
 Known: schedules live in the shared dsh home, so a routine created on the
 `duet-dev` host is also visible to the main `web` host. The task and channel
