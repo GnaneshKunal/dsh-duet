@@ -25,7 +25,7 @@ import { openSse, readBytes, readJson, sendJson, serveStatic } from './src/host/
 import { seedWorkspace } from './src/host/seed.js'
 import { Store, dshHome } from './src/host/store.js'
 import { registerTaskTool } from './src/host/tasktool.js'
-import { TASK_UPDATE, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
+import { RULES_END, RULES_START, TASK_UPDATE, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
 export const inject = ['webServer', 'typertGateway', 'connection', 'tools', 'agents']
@@ -103,7 +103,7 @@ export async function apply(ctx, config = {}) {
   const runningChannels = new Set()
   const publicChannel = c => ({
     id: c.id, name: c.name, main: c.main === true, createdAt: c.createdAt,
-    running: runningChannels.has(c.id), lastAt: c.lastAt ?? 0,
+    running: runningChannels.has(c.id), lastAt: c.lastAt ?? 0, rules: c.rules ?? '',
   })
   const channelList = () => store.channels.map(publicChannel)
   const pushChannels = () => hub.broadcast('channels', channelList())
@@ -252,6 +252,41 @@ export async function apply(ctx, config = {}) {
 
   const announcedApprovals = new Set()
 
+  const MAX_RULES = 4000
+
+  /**
+   * Put a channel's rules in front of a message when the agent has not seen
+   * their current text. Returns the text to send and a function to call once
+   * it was accepted. dsh has no per-session instructions, so the rules live
+   * in the conversation: sent once, and again after a change or a compaction.
+   */
+  function withRules(channel, text, { always = false } = {}) {
+    const rules = (channel?.rules ?? '').trim()
+    if (channel === undefined || (!always && rules === (channel.rulesSent ?? ''))) return { text, delivered() {} }
+    if (always && rules.length === 0) return { text, delivered() {} }
+    const where = channel.main ? 'the main thread' : `the channel #${channel.name}`
+    const body = rules.length > 0
+      ? `Standing rules for ${where}, set by the person. Follow them in every reply here until they change. They replace any earlier rules for this place.\n\n${rules}`
+      : `The earlier standing rules for ${where} no longer apply.`
+    return {
+      text: `${RULES_START}\n${body}\n${RULES_END}\n\n${text}`,
+      delivered() {
+        if (always) return
+        channel.rulesSent = rules
+        void store.save()
+      },
+    }
+  }
+
+  // A compaction may drop the message that carried the rules; send them again.
+  ctx.on('session/event', (session, event) => {
+    if (event?.type !== 'compact/end') return
+    const channel = store.channels.find(c => c.sessionId === session?.id)
+    if (channel?.rulesSent === undefined) return
+    channel.rulesSent = undefined
+    void store.save()
+  })
+
   /** Create a task with its own session and hand it the work. */
   async function startTask({ title, text, channelId, fromSessionId, clientTimeZone }) {
     const channel = store.channel(channelId)
@@ -260,7 +295,8 @@ export async function apply(ctx, config = {}) {
     const sessionId = await host.createSession(`Duet task · ${title}`)
     const task = await store.addTask({ title, sessionId, channelId: channel.id })
     hub.broadcast('tasks', taskList())
-    await host.prompt(sessionId, text, { clientTimeZone })
+    // A task works on its channel's behalf, so it starts with that channel's rules.
+    await host.prompt(sessionId, withRules(channel, text, { always: true }).text, { clientTimeZone })
     return publicTask(task)
   }
 
@@ -386,11 +422,13 @@ export async function apply(ctx, config = {}) {
         const body = await readJson(req)
         const text = typeof body.text === 'string' ? body.text.trim() : ''
         if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
-        const receipt = await host.prompt(thread.sessionId, text, {
+        const ruled = withRules(kind === 'channels' ? thread : undefined, text)
+        const receipt = await host.prompt(thread.sessionId, ruled.text, {
           requestId: typeof body.requestId === 'string' && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : undefined,
           mode: body.mode,
           clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
         })
+        ruled.delivered()
         sendJson(res, 202, receipt)
       }),
       [`POST ${kind}/:id/cancel`]: withThread(async (_req, res, thread) => {
@@ -423,10 +461,23 @@ export async function apply(ctx, config = {}) {
 
     'PATCH channels/:id': async (req, res, [id]) => {
       const body = await readJson(req)
-      const channelName = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : ''
-      if (channelName.length === 0) return sendJson(res, 400, { error: 'name is required' })
-      const channel = await store.updateChannel(id, { name: channelName })
-      if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
+      const current = store.channel(id)
+      if (current === undefined) return sendJson(res, 404, { error: 'no such channel' })
+      const patch = {}
+      if (body.name !== undefined) {
+        const channelName = typeof body.name === 'string' ? body.name.trim().replace(/^#+/, '').slice(0, 60) : ''
+        if (channelName.length === 0) return sendJson(res, 400, { error: 'name must not be empty' })
+        if (current.main) return sendJson(res, 400, { error: 'the main thread cannot be renamed' })
+        if (store.channels.some(c => c.id !== id && c.name.toLowerCase() === channelName.toLowerCase())) {
+          return sendJson(res, 409, { error: `#${channelName} already exists` })
+        }
+        patch.name = channelName
+      }
+      if (body.rules !== undefined) {
+        if (typeof body.rules !== 'string' || body.rules.length > MAX_RULES) return sendJson(res, 400, { error: `rules must be text of at most ${MAX_RULES} characters` })
+        patch.rules = body.rules.trim()
+      }
+      const channel = await store.updateChannel(id, patch)
       pushChannels()
       sendJson(res, 200, { channel: publicChannel(channel) })
     },

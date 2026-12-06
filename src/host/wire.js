@@ -11,6 +11,18 @@ const MAX_LABEL = 140
 /** First line of a note the plugin sends into a channel on the person's behalf; never shown as a message. */
 export const TASK_UPDATE = '[Duet task update]'
 
+// A channel's standing rules ride in front of the person's next message,
+// between these two lines. The agent reads them; the page cuts them out.
+export const RULES_START = '[Duet channel rules]'
+export const RULES_END = '[End of channel rules]'
+
+/** The person's own words, without a rules block the plugin put in front. */
+export function stripRules(text) {
+  if (!text.startsWith(RULES_START)) return text
+  const end = text.indexOf(RULES_END)
+  return end === -1 ? text : text.slice(end + RULES_END.length).trimStart()
+}
+
 function parseArgs(raw) {
   if (raw !== null && typeof raw === 'object') return raw
   if (typeof raw !== 'string') return {}
@@ -61,7 +73,7 @@ function compactEvent(event) {
     case 'user/message': {
       // Only what the person typed; injected context shares this event type.
       if (data?.source?.kind !== 'user') return undefined
-      const text = textOf(data.content)
+      const text = stripRules(textOf(data.content))
       if (text.length === 0 || text.startsWith(TASK_UPDATE)) return undefined
       return { ...base, id: data.id, rpcId: data.source.rpcId, text }
     }

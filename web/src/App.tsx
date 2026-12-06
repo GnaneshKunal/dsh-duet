@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Laptop, ListChecks, MessageCircle, SquarePen } from 'lucide-react'
+import { Laptop, ListChecks, MessageCircle, SlidersHorizontal, SquarePen } from 'lucide-react'
 import { ApiError, api, type Approval, type Bootstrap, type Channel, type Note, type Task } from './api'
 import { showNote, useNotifications, type NotifyState } from './notify'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
+import { ChannelSheet } from './components/ChannelSheet'
 import { Chat } from './views/Chat'
 import { Tasks } from './views/Tasks'
 import { Make } from './views/Make'
@@ -30,6 +31,7 @@ export function App() {
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskId, setTaskId] = useState<string>()
+  const [sheet, setSheet] = useState(false)
   const [channels, setChannels] = useState<Channel[]>([])
   /** Bumped when files or routines may have changed on the host. */
   const [rev, setRev] = useState(0)
@@ -174,6 +176,8 @@ export function App() {
         </div>
       )}
 
+      {sheet && channel !== undefined && <ChannelSheet key={channel.id} channel={channel} onClose={() => setSheet(false)} />}
+
       <main className="stage">
         <header className="topbar">
           <button className="round menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
@@ -187,8 +191,12 @@ export function App() {
             }}>
               <Mark size={34} />
             </button>
-            {tab !== 'computer' && channel !== undefined && !channel.main && (
-              <div className="channel-chip"><span>#</span>{channel.name}</div>
+            {tab !== 'computer' && channel !== undefined && (!channel.main || tab === 'chat') && (
+              <button className="channel-chip" aria-label="Channel settings" onClick={() => setSheet(true)}>
+                {channel.main ? 'Everything' : <><span>#</span>{channel.name}</>}
+                {channel.rules.length > 0 && <i title="This channel has rules" />}
+                <SlidersHorizontal size={13} />
+              </button>
             )}
           </div>
           <div className="account">

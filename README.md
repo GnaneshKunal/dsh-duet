@@ -80,7 +80,13 @@ workspace's `inbox/` folder; the message names them on its last line, the agent
 opens them with `read` or `read_image`, and the bubble shows them as thumbnails
 or chips.
 
-Not built yet: dictation and voice, connectors view, per-channel rules.
+Channel rules: tap the channel chip to rename a channel or give it standing
+rules. dsh has no per-session instructions, so the rules travel in front of the
+person's next message (once, again after a change or a compaction) inside a
+marked block that the page cuts out of the thread. Tasks started from a channel
+begin with its rules.
+
+Not built yet: dictation and voice, connectors view.
 
 Known: schedules live in the shared dsh home, so a routine created on the
 `duet-dev` host is also visible to the main `web` host. The task and channel

@@ -9,6 +9,8 @@ export interface Channel {
   running: boolean
   /** Time of the latest reply, 0 when there is none. */
   lastAt: number
+  /** Standing instructions for this channel; empty when there are none. */
+  rules: string
 }
 
 export interface Machine {
@@ -160,7 +162,7 @@ const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 export const api = {
   bootstrap: () => request<Bootstrap>('GET', 'bootstrap'),
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
-  renameChannel: (id: string, name: string) => request<{ channel: Channel }>('PATCH', `channels/${id}`, { name }),
+  updateChannel: (id: string, patch: { name?: string; rules?: string }) => request<{ channel: Channel }>('PATCH', `channels/${id}`, patch),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),
   send: (kind: ThreadKind, id: string, text: string, requestId: string) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
     text,
