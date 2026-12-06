@@ -16,6 +16,7 @@ import { createApprovals } from './src/host/approvals.js'
 import { createHostApi } from './src/host/hostapi.js'
 import { createHub } from './src/host/hub.js'
 import { openSse, readJson, sendJson, serveStatic } from './src/host/http.js'
+import { seedWorkspace } from './src/host/seed.js'
 import { Store, dshHome } from './src/host/store.js'
 import { compactFrame, toolLabel } from './src/host/wire.js'
 
@@ -30,10 +31,12 @@ export async function apply(ctx, config = {}) {
   const base = typeof config.path === 'string' && config.path.startsWith('/') ? config.path.replace(/\/+$/, '') : '/duet'
   const workspacePath = typeof config.workspacePath === 'string' && config.workspacePath.length > 0
     ? config.workspacePath
-    : join(dshHome(), 'duet', 'workspace')
+    : join(dshHome(), 'duet')
   const webRoot = join(HERE, 'web', 'dist')
 
-  const store = await new Store(join(dshHome(), 'duet', 'state.json')).load()
+  // Kept outside the workspace so the agent cannot edit it.
+  const store = await new Store(join(dshHome(), 'state', 'duet', 'state.json')).load()
+  await seedWorkspace(workspacePath)
   const host = createHostApi({
     gateway: ctx.get('typertGateway'),
     connection: ctx.get('connection'),

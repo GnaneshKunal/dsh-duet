@@ -2,7 +2,7 @@
 
 A messaging-style web app for DeepSeek Harness, served by the dsh web host at `/duet`.
 
-- **Channels**: each channel is one long-lived dsh session. All channels share one workspace (`~/.dsh/duet/workspace`, or `DSH_DUET_WORKSPACE`).
+- **Channels**: each channel is one long-lived dsh session. All channels share one workspace (`~/.dsh/duet`, or `DSH_DUET_WORKSPACE`), seeded with `AGENTS.md` (persona), `MEMORY.md` (shared memory) and `made/` (finished work). Plugin state lives in `~/.dsh/state/duet/state.json`.
 - **Host plugin** (`index.js`, `src/host`): a small JSON + SSE API at `/duet/api/*` over dsh's own session Remotes. Every route uses the web server's default `required` auth.
 - **Web app** (`web/`): Vite + React, built to `web/dist` and served by the plugin.
 
