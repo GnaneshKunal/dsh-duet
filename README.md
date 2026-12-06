@@ -15,11 +15,11 @@ DeepSeek or any other company. It is early (`0.1.0`) and built against one dsh
 version, `0.2.3-alpha.4`.
 
 <p>
-  <img src="docs/screenshots/chat.png" width="190" alt="The #f1 channel: a question about the day's race and the agent's sourced answer" />
-  <img src="docs/screenshots/channels.png" width="190" alt="The channel list: Everything, f1, hip-hop, kanye and ai" />
-  <img src="docs/screenshots/voice.png" width="190" alt="Voice mode: a listening bar above the message box, with mute and end buttons" />
-  <img src="docs/screenshots/tasks.png" width="190" alt="The Tasks tab with one task ready for review" />
-  <img src="docs/screenshots/make.png" width="190" alt="The Make tab showing a finished table of 2026 race winners" />
+  <img src="docs/screenshots/f1-chat.png" width="190" alt="The #f1 channel: a question about the day's race and the agent's sourced answer" />
+  <img src="docs/screenshots/channel-list.png" width="190" alt="The channel list: Everything, f1, hip-hop, kanye and ai" />
+  <img src="docs/screenshots/voice-mode.png" width="190" alt="Voice mode: a listening bar above the message box, with mute and end buttons" />
+  <img src="docs/screenshots/task-list.png" width="190" alt="The Tasks tab with one task ready for review" />
+  <img src="docs/screenshots/made-file.png" width="190" alt="The Make tab showing a finished table of 2026 race winners" />
 </p>
 
 ## What it does
