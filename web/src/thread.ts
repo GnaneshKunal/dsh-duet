@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useReducer, useRef } from 'react'
 import { api, type Frame, type ThreadKind, type WireEvent } from './api'
+import { recallThread, rememberThread } from './cache'
+
+/** Items of a thread kept on the device for the next visit. */
+const KEPT = 80
 
 export interface Step {
   callId: string
@@ -29,7 +33,7 @@ type Action =
   | { type: 'status'; status: Thread['status'] }
   | { type: 'optimistic'; rpcId: string; text: string }
   | { type: 'send-failed'; rpcId: string; error: string }
-  | { type: 'reset' }
+  | { type: 'reset'; items?: Item[] }
 
 const EMPTY: Thread = { status: 'connecting', items: [], running: false, streaming: '', thinking: false }
 
@@ -87,7 +91,8 @@ function applyEvent(thread: Thread, event: WireEvent): Thread {
 function reduce(thread: Thread, action: Action): Thread {
   switch (action.type) {
     case 'reset':
-      return EMPTY
+      // What this device saved shows at once; the host's snapshot replaces it.
+      return action.items === undefined ? EMPTY : { ...EMPTY, items: action.items }
     case 'status':
       return { ...thread, status: action.status }
     case 'optimistic':
@@ -135,7 +140,7 @@ export function useThread(kind: ThreadKind, threadId: string | undefined) {
   ref.current = { kind, id: threadId }
 
   useEffect(() => {
-    dispatch({ type: 'reset' })
+    dispatch({ type: 'reset', items: threadId === undefined ? undefined : recallThread<Item[]>(`${kind}:${threadId}`) })
     if (threadId === undefined) return
     const source = new EventSource(api.eventsUrl(kind, threadId))
     source.addEventListener('frame', event => {
@@ -146,6 +151,15 @@ export function useThread(kind: ThreadKind, threadId: string | undefined) {
     source.addEventListener('error', () => dispatch({ type: 'status', status: 'offline' }))
     return () => source.close()
   }, [kind, threadId])
+
+  // Save what the host confirmed, a little after it settles.
+  useEffect(() => {
+    if (threadId === undefined || thread.status !== 'live' || thread.running) return
+    const key = `${kind}:${threadId}`
+    const items = thread.items.filter(i => i.kind !== 'user' || (i.pending !== true && i.failed !== true)).slice(-KEPT)
+    const timer = setTimeout(() => rememberThread(key, items), 400)
+    return () => clearTimeout(timer)
+  }, [kind, threadId, thread.items, thread.status, thread.running])
 
   const send = useCallback(async (text: string, options?: { voice?: boolean }) => {
     const { kind: k, id } = ref.current

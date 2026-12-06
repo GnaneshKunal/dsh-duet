@@ -88,7 +88,6 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
           )}
 
           {thread.error !== undefined && <div className="notice" role="alert">{thread.error}</div>}
-          {thread.status === 'offline' && <div className="notice">Reconnecting…</div>}
         </div>
       </div>
 

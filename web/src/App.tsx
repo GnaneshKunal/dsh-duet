@@ -8,6 +8,7 @@ import { Drawer } from './components/Drawer'
 import { ChannelSheet } from './components/ChannelSheet'
 import { Chat } from './views/Chat'
 import { Voice } from './views/Voice'
+import { forgetAll, keepStorage, recall, remember } from './cache'
 import { VoiceMode, type VoiceTarget } from './voicemode'
 import { Tasks } from './views/Tasks'
 import { Make } from './views/Make'
@@ -24,15 +25,28 @@ const TABS = [
 const LAST_CHANNEL = 'duet:last-channel'
 const SEEN = 'duet:seen'
 
+/** True while the host cannot be reached; the page then shows what it saved. */
+function useOffline() {
+  const [offline, setOffline] = useState(!navigator.onLine)
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine)
+    window.addEventListener('online', update)
+    window.addEventListener('offline', update)
+    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update) }
+  }, [])
+  return [offline, setOffline] as const
+}
+
 export function App() {
-  const [boot, setBoot] = useState<Bootstrap>()
+  const [boot, setBoot] = useState<Bootstrap | undefined>(() => recall<Bootstrap>('boot'))
+  const [offline, setOffline] = useOffline()
   const [failure, setFailure] = useState<{ status: number; message: string }>()
   const [tab, setTab] = useState<Tab>('chat')
-  const [channelId, setChannelId] = useState<string>()
+  const [channelId, setChannelId] = useState<string | undefined>(() => (recall<Bootstrap>('boot') === undefined ? undefined : localStorage.getItem(LAST_CHANNEL) ?? undefined))
   const [drawer, setDrawer] = useState(false)
   const [account, setAccount] = useState(false)
   const [approvals, setApprovals] = useState<Approval[]>([])
-  const [tasks, setTasks] = useState<Task[]>([])
+  const [tasks, setTasks] = useState<Task[]>(() => recall<Task[]>('tasks') ?? [])
   const [taskId, setTaskId] = useState<string>()
   const [voice, setVoice] = useState<VoiceTarget>()
   const [voiceSlot, setVoiceSlot] = useState<HTMLElement | null>(null)
@@ -42,7 +56,7 @@ export function App() {
     setSlot: setVoiceSlot,
   }), [voice])
   const [sheet, setSheet] = useState(false)
-  const [channels, setChannels] = useState<Channel[]>([])
+  const [channels, setChannels] = useState<Channel[]>(() => recall<Bootstrap>('boot')?.channels ?? [])
   /** Bumped when files or routines may have changed on the host. */
   const [rev, setRev] = useState(0)
   const [seen, setSeen] = useState<Record<string, number>>(() => {
@@ -98,23 +112,33 @@ export function App() {
     source.addEventListener('approvals', event => setApprovals(JSON.parse((event as MessageEvent<string>).data) as Approval[]))
     source.addEventListener('tasks', event => setTasks(JSON.parse((event as MessageEvent<string>).data) as Task[]))
     source.addEventListener('channels', event => setChannels(JSON.parse((event as MessageEvent<string>).data) as Channel[]))
+    source.addEventListener('open', () => setOffline(false))
+    source.addEventListener('error', () => { if (!document.hidden) setOffline(true) })
     source.addEventListener('rev', event => setRev(Number((event as MessageEvent<string>).data)))
   }
 
   useEffect(() => {
+    keepStorage()
     api.bootstrap().then(value => {
       setBoot(value)
-      setChannels(current => (current.length === 0 ? value.channels : current))
+      setOffline(false)
+      setChannels(value.channels)
       const remembered = localStorage.getItem(LAST_CHANNEL)
       const initial = value.channels.find(c => c.id === remembered) ?? value.channels.find(c => c.main) ?? value.channels[0]
-      setChannelId(initial?.id)
+      setChannelId(current => (value.channels.some(c => c.id === current) ? current : initial?.id))
     }).catch((error: unknown) => {
-      setFailure({
-        status: error instanceof ApiError ? error.status : 0,
-        message: error instanceof Error ? error.message : String(error),
-      })
+      const status = error instanceof ApiError ? error.status : 0
+      // Signed out: what was saved belongs behind the login, so it goes.
+      if (status === 401 || status === 403) forgetAll()
+      // The host cannot be reached, but this device has a saved copy to show.
+      else if (recall<Bootstrap>('boot') !== undefined) { setOffline(true); return }
+      setFailure({ status, message: error instanceof Error ? error.message : String(error) })
     })
   }, [])
+
+  // Keep the lists for the next launch.
+  useEffect(() => { if (boot !== undefined && channels.length > 0) remember('boot', { ...boot, channels }) }, [boot, channels])
+  useEffect(() => { remember('tasks', tasks) }, [tasks])
 
   const channel = useMemo(() => channels.find(c => c.id === channelId), [channels, channelId])
 
@@ -218,6 +242,7 @@ export function App() {
                 <SlidersHorizontal size={13} />
               </button>
             )}
+            {offline && <span className="offline-chip" role="status">Offline · showing saved</span>}
           </div>
           <div className="account">
             <button className="round avatar" aria-label="Account" aria-expanded={account} onClick={() => setAccount(v => !v)}>

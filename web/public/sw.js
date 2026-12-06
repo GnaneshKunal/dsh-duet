@@ -1,8 +1,94 @@
-// Duet service worker: shows notifications and opens the right thread on tap.
-// It caches nothing; the page always loads from the host.
+// Duet service worker. It keeps a copy of the app on the device so it opens at
+// once and still opens when the host cannot be reached, and it shows
+// notifications and opens the right thread on tap.
+// Conversations are not cached here: the page keeps its own copy, and the API
+// always goes to the host.
 
-self.addEventListener('install', () => self.skipWaiting())
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
+const SHELL = 'duet-shell-v1'
+const ASSETS = 'duet-assets-v1'
+/** How long a page load waits for the host before the saved copy is used. */
+const PATIENCE_MS = 2500
+const MAX_ASSETS = 80
+
+const scopePath = new URL(self.registration.scope).pathname
+
+self.addEventListener('install', event => {
+  self.skipWaiting()
+  event.waitUntil(saveAll().catch(() => {}))
+})
+
+/** First install: the page loaded its files before this worker could see them, so fetch them now. */
+async function saveAll() {
+  const html = await (await saveShell()).text()
+  const files = [...html.matchAll(/(?:src|href)="\.\/([^"]+)"/g)].map(match => match[1])
+  const save = url => asset(new Request(url, { credentials: 'same-origin' }))
+  await Promise.all(files.map(async file => {
+    const url = new URL(file, self.registration.scope)
+    const response = await save(url).catch(() => undefined)
+    if (response === undefined || !url.pathname.endsWith('.css')) return
+    // Fonts are named inside the stylesheet.
+    const fonts = [...(await response.clone().text()).matchAll(/url\(["']?([^"')]+\.woff2)["']?\)/g)].map(match => new URL(match[1], url))
+    await Promise.all(fonts.map(font => save(font).catch(() => {})))
+  }))
+}
+
+self.addEventListener('activate', event => event.waitUntil((async () => {
+  for (const name of await caches.keys()) if (name.startsWith('duet-') && name !== SHELL && name !== ASSETS) await caches.delete(name)
+  await self.clients.claim()
+})()))
+
+const usable = response => response.ok && !response.redirected && response.type === 'basic'
+
+/** Fetch the page and remember it; a sign-in redirect or an error is never saved. */
+async function saveShell() {
+  const response = await fetch(self.registration.scope, { credentials: 'same-origin', cache: 'no-cache' })
+  if (usable(response)) await (await caches.open(SHELL)).put(self.registration.scope, response.clone())
+  return response
+}
+
+/** The page itself: the host's copy when it answers in time, otherwise the saved one. */
+async function page() {
+  const saved = await (await caches.open(SHELL)).match(self.registration.scope)
+  const fresh = saveShell()
+  if (saved === undefined) return fresh
+  fresh.catch(() => {})
+  const late = new Promise(resolve => setTimeout(() => resolve(undefined), PATIENCE_MS))
+  const first = await Promise.race([fresh.catch(() => undefined), late])
+  // Any answer from the host wins, including "sign in first".
+  return first ?? saved
+}
+
+/** Files that never change under their name: the saved copy first. */
+async function asset(request, refresh = false) {
+  const cache = await caches.open(ASSETS)
+  const saved = await cache.match(request)
+  if (saved !== undefined) {
+    // Icons and the manifest keep their names across builds, so renew them behind the scenes.
+    if (refresh) fetch(request).then(response => (usable(response) ? cache.put(request, response) : undefined)).catch(() => {})
+    return saved
+  }
+  const response = await fetch(request)
+  if (usable(response)) {
+    await cache.put(request, response.clone())
+    const keys = await cache.keys()
+    // Oldest first: files from builds that are gone.
+    for (const key of keys.slice(0, Math.max(0, keys.length - MAX_ASSETS))) await cache.delete(key)
+  }
+  return response
+}
+
+self.addEventListener('fetch', event => {
+  const request = event.request
+  if (request.method !== 'GET') return
+  const url = new URL(request.url)
+  if (url.origin !== self.location.origin || !url.pathname.startsWith(scopePath)) return
+  const path = url.pathname.slice(scopePath.length)
+  // The API, the sign-in page and this worker always go to the host.
+  if (path.startsWith('api/') || path === 'enter' || path === 'sw.js') return
+  if (request.mode === 'navigate') { event.respondWith(page()); return }
+  if (path.startsWith('assets/')) event.respondWith(asset(request))
+  else if (/\.(png|svg|webmanifest)$/.test(path)) event.respondWith(asset(request, true))
+})
 
 const show = note => self.registration.showNotification(note.title, {
   body: note.body,
