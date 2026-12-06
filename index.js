@@ -43,7 +43,10 @@ export async function apply(ctx, config = {}) {
   const webRoot = join(HERE, 'web', 'dist')
 
   // Kept outside the workspace so the agent cannot edit it.
-  const store = await new Store(join(dshHome(), 'state', 'duet', 'state.json')).load()
+  const statePath = typeof config.statePath === 'string' && config.statePath.length > 0
+    ? config.statePath
+    : join(dshHome(), 'state', 'duet')
+  const store = await new Store(join(statePath, 'state.json')).load()
   await seedWorkspace(workspacePath)
   const host = createHostApi({
     gateway: ctx.get('typertGateway'),
@@ -59,7 +62,7 @@ export async function apply(ctx, config = {}) {
   const hub = createHub()
   const remote = createRemote({ port: () => ctx.webServer.port, mountPath: base, logger })
   const push = await createPush({
-    file: join(dshHome(), 'state', 'duet', 'push.json'),
+    file: join(statePath, 'push.json'),
     contact: typeof config?.pushContact === 'string' ? config.pushContact : 'mailto:duet@example.com',
     logger,
   })

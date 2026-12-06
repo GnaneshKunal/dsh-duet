@@ -15,11 +15,11 @@ DeepSeek or any other company. It is early (`0.1.0`) and built against one dsh
 version, `0.2.3-alpha.4`.
 
 <p>
-  <img src="docs/screenshots/chat.png" width="190" alt="A channel: a question and the agent's day-by-day answer" />
-  <img src="docs/screenshots/channels.png" width="190" alt="The channel list: Everything and four channels" />
+  <img src="docs/screenshots/chat.png" width="190" alt="The #f1 channel: a question about the day's race and the agent's sourced answer" />
+  <img src="docs/screenshots/channels.png" width="190" alt="The channel list: Everything, f1, hip-hop, kanye and ai" />
   <img src="docs/screenshots/voice.png" width="190" alt="Voice mode: a listening bar above the message box, with mute and end buttons" />
   <img src="docs/screenshots/tasks.png" width="190" alt="The Tasks tab with one task ready for review" />
-  <img src="docs/screenshots/make.png" width="190" alt="The Make tab listing a finished document" />
+  <img src="docs/screenshots/make.png" width="190" alt="The Make tab showing a finished table of 2026 race winners" />
 </p>
 
 ## What it does
@@ -95,11 +95,12 @@ Set these on the plugin's entry in the profile's `cordis.patch.yml`:
 |---|---|---|
 | `path` | `/duet` | Where the app is mounted. |
 | `workspacePath` | `~/.dsh/duet` (or `DSH_DUET_WORKSPACE`) | The folder all channels and tasks work in. |
+| `statePath` | `~/.dsh/state/duet` (or `DSH_DUET_STATE`) | Where channels, tasks and push subscriptions are kept. |
 | `voice` | `Samantha` | The macOS system voice used for spoken replies. |
 | `pushContact` | `mailto:duet@example.com` | Contact address sent to push services (VAPID). |
 
-Plugin state (channels, tasks, push subscriptions) is kept under
-`~/.dsh/state/duet/`.
+Two hosts must not share one `statePath`: each keeps the state in memory and
+the last one to write wins.
 
 ## Using it from a phone
 
@@ -216,6 +217,7 @@ Create one (called `duet-dev` here) that lists `@gnanesh/dsh-duet` in its bundle
 dependency, uses its own port, and points `hmr.root` at the checkout so host
 files hot-reload. Then:
 
+    export DSH_DUET_WORKSPACE=~/.dsh/duet-dev DSH_DUET_STATE=~/.dsh/state/duet-dev
     dsh duet-dev --no-open        # prints a login URL
     cd web && npm run dev         # rebuilds web/dist on change
 

@@ -7,3 +7,4 @@
       config:
         path: /duet
         workspacePath: !!js process.env.DSH_DUET_WORKSPACE
+        statePath: !!js process.env.DSH_DUET_STATE
