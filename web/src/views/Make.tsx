@@ -63,6 +63,16 @@ export function Make({ refreshKey, scopeId }: { refreshKey: number; scopeId?: st
   )
 }
 
+const TEXT = /\.(md|markdown|txt|csv|tsv|json|html?|xml|ya?ml|log)$/i
+const PICTURE = /\.(png|jpe?g|gif|webp|svg)$/i
+
+/** A file known only by its path, such as one linked from a reply. */
+export function fileFromPath(path: string): MadeFile {
+  const name = path.split('/').pop() ?? path
+  const kind = PICTURE.test(name) ? 'image' : /\.pdf$/i.test(name) ? 'pdf' : /\.(csv|tsv)$/i.test(name) ? 'sheet' : /\.json$/i.test(name) ? 'data' : /\.html?$/i.test(name) ? 'page' : TEXT.test(name) ? 'doc' : 'file'
+  return { path, name, kind, viewable: TEXT.test(name) || PICTURE.test(name), size: 0, modifiedAt: 0 }
+}
+
 export function Viewer({ file, onBack, url = api.madeUrl, backLabel = 'Back to Make' }: {
   file: MadeFile
   onBack: () => void
@@ -93,7 +103,7 @@ export function Viewer({ file, onBack, url = api.madeUrl, backLabel = 'Back to M
         <button className="icon-button" aria-label={backLabel} onClick={onBack}><ArrowLeft size={22} /></button>
         <div className="task-bar-text">
           <div className="task-bar-title">{file.name}</div>
-          <div className="task-sub">{LABELS[file.kind]} · {size(file.size)} · {dateFormat.format(file.modifiedAt)}</div>
+          <div className="task-sub">{LABELS[file.kind]}{file.size > 0 && <> · {size(file.size)} · {dateFormat.format(file.modifiedAt)}</>}</div>
         </div>
         <a className="mini quiet" href={url(file.path, true)} download={file.name}><Download size={14} /> Download</a>
       </div>

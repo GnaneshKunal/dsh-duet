@@ -11,7 +11,8 @@ import { Voice } from './views/Voice'
 import { forgetAll, keepStorage, recall, remember } from './cache'
 import { VoiceMode, type VoiceTarget } from './voicemode'
 import { Tasks } from './views/Tasks'
-import { Make } from './views/Make'
+import { Make, Viewer, fileFromPath } from './views/Make'
+import { FileLinks } from './components/Prose'
 import { Computer } from './views/Computer'
 
 type Tab = 'chat' | 'tasks' | 'make' | 'computer'
@@ -58,6 +59,8 @@ export function App() {
     setSlot: setVoiceSlot,
   }), [voice])
   const [sheet, setSheet] = useState(false)
+  /** A workspace file opened from a link in a reply. */
+  const [linked, setLinked] = useState<string>()
   const [channels, setChannels] = useState<Channel[]>(() => recall<Bootstrap>('boot')?.channels ?? [])
   /** Bumped when files or routines may have changed on the host. */
   const [rev, setRev] = useState(0)
@@ -212,6 +215,7 @@ export function App() {
       {sheet && channel !== undefined && <ChannelSheet key={channel.id} channel={channel} onClose={() => setSheet(false)} />}
 
       <VoiceMode.Provider value={voiceMode}>
+      <FileLinks.Provider value={setLinked}>
       <main className="stage">
         {voice !== undefined && (
           <Voice
@@ -262,7 +266,10 @@ export function App() {
           </div>
         </header>
 
-        {tab === 'chat' && (
+        {linked !== undefined && (
+          <Viewer key={linked} file={fileFromPath(linked)} url={api.fileUrl} backLabel="Back" onBack={() => setLinked(undefined)} />
+        )}
+        {linked === undefined && tab === 'chat' && (
           <Chat
             kind="channels"
             id={channel?.id}
@@ -274,7 +281,7 @@ export function App() {
             approvals={approvals.filter(a => a.channelId === channel?.id && a.taskId === undefined)}
           />
         )}
-        {tab === 'tasks' && (
+        {linked === undefined && tab === 'tasks' && (
           <Tasks
             tasks={scopedTasks}
             scopeId={scopeId}
@@ -286,8 +293,8 @@ export function App() {
             onOpen={setTaskId}
           />
         )}
-        {tab === 'make' && <Make refreshKey={rev} scopeId={scopeId} />}
-        {tab === 'computer' && (
+        {linked === undefined && tab === 'make' && <Make refreshKey={rev} scopeId={scopeId} />}
+        {linked === undefined && tab === 'computer' && (
           <Computer
             machine={boot.machine}
             rev={rev}
@@ -302,7 +309,7 @@ export function App() {
         <nav className="tabbar" aria-label="Sections">
           <div className="tabs">
             {TABS.map(({ id, label, icon: Icon }) => (
-              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => { if (id === 'tasks' && tab === 'tasks') setTaskId(undefined); setTab(id) }}>
+              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => { if (id === 'tasks' && tab === 'tasks') setTaskId(undefined); setLinked(undefined); setTab(id) }}>
                 <Icon size={24} strokeWidth={1.8} />
                 <span>{label}</span>
                 {id === 'tasks' && attention > 0 && <span className="tab-count">{attention}</span>}
@@ -313,12 +320,13 @@ export function App() {
             className="round computer"
             aria-label="Computer"
             aria-current={tab === 'computer' ? 'page' : undefined}
-            onClick={() => setTab('computer')}
+            onClick={() => { setLinked(undefined); setTab('computer') }}
           >
             <Laptop size={26} strokeWidth={1.8} />
           </button>
         </nav>
       </main>
+      </FileLinks.Provider>
       </VoiceMode.Provider>
     </div>
   )
