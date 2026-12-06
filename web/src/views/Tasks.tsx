@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowUp, CalendarClock, Check, CircleDot, ListChecks, Mic, P
 import { api, type Approval, type Channel, type Routine, type Task } from '../api'
 import { Dots } from '../components/Glyphs'
 import { Chat } from './Chat'
+import { useBack } from '../touch'
 
 interface Props {
   tasks: Task[]
@@ -164,6 +165,7 @@ function TaskPage({ task, status, channel, approvals, onBack }: {
   onBack: () => void
 }) {
   const [error, setError] = useState<string>()
+  useBack(onBack)
 
   async function run(action: () => Promise<unknown>) {
     setError(undefined)

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { ArrowLeft, Braces, Download, File, FileText, Globe, Image, Presentation, SquarePen, Table } from 'lucide-react'
 import { api, type MadeFile } from '../api'
 import { Prose } from '../components/Prose'
+import { useBack } from '../touch'
 
 const ICONS = { doc: FileText, page: Globe, sheet: Table, deck: Presentation, pdf: FileText, image: Image, data: Braces, file: File }
 const LABELS = { doc: 'Document', page: 'Page', sheet: 'Sheet', deck: 'Deck', pdf: 'PDF', image: 'Image', data: 'Data', file: 'File' }
@@ -70,6 +71,7 @@ export function Viewer({ file, onBack, url = api.madeUrl, backLabel = 'Back to M
 }) {
   const [text, setText] = useState<string>()
   const [error, setError] = useState<string>()
+  useBack(onBack)
   const asImage = file.kind === 'image' && file.viewable
   const asText = file.viewable && !asImage && file.kind !== 'pdf'
 

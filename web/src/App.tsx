@@ -4,6 +4,7 @@ import { ApiError, api, type Approval, type Bootstrap, type Channel, type Note, 
 import { showNote, useNotifications, type NotifyState } from './notify'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
+import { Drawer } from './components/Drawer'
 import { ChannelSheet } from './components/ChannelSheet'
 import { Chat } from './views/Chat'
 import { Tasks } from './views/Tasks'
@@ -170,11 +171,7 @@ export function App() {
     <div className="app">
       <aside className="sidebar">{channelList}</aside>
 
-      {drawer && (
-        <div className="scrim" onClick={() => setDrawer(false)}>
-          <aside className="drawer" onClick={event => event.stopPropagation()}>{channelList}</aside>
-        </div>
-      )}
+      <Drawer open={drawer} onOpenChange={setDrawer}>{channelList}</Drawer>
 
       {sheet && channel !== undefined && <ChannelSheet key={channel.id} channel={channel} onClose={() => setSheet(false)} />}
 

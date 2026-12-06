@@ -43,7 +43,17 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
-body { background: var(--bg); color: var(--ink); overscroll-behavior: none; }
+/* The frame never moves: only the lists inside it scroll. */
+html, body { position: fixed; inset: 0; overflow: hidden; overscroll-behavior: none; }
+body {
+  background: var(--bg); color: var(--ink);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none; -webkit-user-select: none;
+}
+/* Words are selectable; the controls around them are not. */
+.bubble, .viewer, .job-output, .approval-action, .approval-reason, .phone-url, input, textarea { user-select: text; -webkit-user-select: text; }
 button, input, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; padding: 0; -webkit-tap-highlight-color: transparent; }
 button:disabled { cursor: default; }
@@ -52,7 +62,7 @@ h1, h2, p { margin: 0; }
 
 /* ---------- frame ---------- */
 
-.app { display: flex; height: 100dvh; }
+.app { display: flex; height: var(--app-height, 100dvh); }
 .sidebar { display: none; }
 .stage { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
@@ -241,10 +251,17 @@ h1, h2, p { margin: 0; }
 /* ---------- channels ---------- */
 
 .scrim { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.28); animation: fade 0.15s ease; }
+.drawer-root { position: fixed; inset: 0; z-index: 20; pointer-events: none; }
+.drawer-root[data-shown='true'] { pointer-events: auto; }
+.drawer-scrim { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.28); opacity: 0; }
 .drawer {
-  width: min(84vw, 320px); height: 100%; overflow-y: auto;
-  background: var(--bg); box-shadow: var(--lift); animation: slide 0.2s ease;
+  position: absolute; inset: 0 auto 0 0;
+  width: min(84vw, 320px); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--bg); box-shadow: var(--lift);
+  transform: translateX(-100%); will-change: transform;
 }
+.drawer-root[data-shown='false'] .drawer { box-shadow: none; }
+@media (min-width: 900px) { .drawer-root { display: none; } }
 @keyframes fade { from { opacity: 0; } }
 @keyframes slide { from { transform: translateX(-24px); opacity: 0; } }
 
@@ -448,3 +465,25 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 .field input:focus, .field textarea:focus { box-shadow: 0 0 0 1.5px var(--ink); }
 .sheet .page-note { margin: 10px 4px 0; }
 .sheet-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
+/* ---------- touch ---------- */
+
+/* The bars are fixed furniture: a drag on them moves nothing. A rule on a
+   parent also binds its children, so the message box is left out: its text
+   field has to scroll. */
+.topbar, .tabbar, .task-bar { touch-action: none; }
+
+/* While typing, the tab bar steps aside and the message box sits on the keyboard. */
+.keyboard .tabbar { display: none; }
+.keyboard .dock { padding-bottom: 10px; }
+.keyboard .scroll { padding-bottom: 96px; }
+
+/* iOS zooms the page when a focused field's text is under 16px. */
+@media (pointer: coarse) {
+  input, textarea, select { font-size: max(16px, 1em); }
+  .icon-button { min-width: 40px; min-height: 40px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
