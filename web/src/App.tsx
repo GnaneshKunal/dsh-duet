@@ -145,7 +145,11 @@ export function App() {
   if (boot === undefined) return <div className="splash"><Mark size={44} /></div>
 
   // Tasks that are waiting on the person: an approval, or finished work to review.
-  const attention = tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
+  // Inside a channel the Tasks and Make tabs show only that channel's work;
+  // the main thread shows everything.
+  const scopeId = channel !== undefined && !channel.main ? channel.id : undefined
+  const scopedTasks = scopeId === undefined ? tasks : tasks.filter(t => t.channelId === scopeId)
+  const attention = scopedTasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
   const unread = new Set(channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).map(c => c.id))
   const channelList = (
@@ -183,7 +187,7 @@ export function App() {
             }}>
               <Mark size={34} />
             </button>
-            {tab === 'chat' && channel !== undefined && !channel.main && (
+            {tab !== 'computer' && channel !== undefined && !channel.main && (
               <div className="channel-chip"><span>#</span>{channel.name}</div>
             )}
           </div>
@@ -216,7 +220,8 @@ export function App() {
         )}
         {tab === 'tasks' && (
           <Tasks
-            tasks={tasks}
+            tasks={scopedTasks}
+            scopeId={scopeId}
             channels={channels}
             rev={rev}
             approvals={approvals}
@@ -225,7 +230,7 @@ export function App() {
             onOpen={setTaskId}
           />
         )}
-        {tab === 'make' && <Make refreshKey={rev} />}
+        {tab === 'make' && <Make refreshKey={rev} scopeId={scopeId} />}
         {tab === 'computer' && (
           <Computer
             machine={boot.machine}
@@ -301,7 +306,7 @@ function NotifyRow({ notifications }: { notifications: ReturnType<typeof useNoti
       {state === 'push' && (
         <button className="popover-link as-button" onClick={() => {
           setTested('Sending…')
-          api.pushTest().then(r => setTested(r.sent > 0 ? 'Sent. It should arrive in a few seconds.' : 'The push service did not accept it.'))
+          api.pushTest().then(r => setTested(r.sent > 0 ? 'Sent. It should arrive in a few seconds.' : r.devices === 0 ? 'This device is not registered with the host. Turn notifications off and on again.' : 'The push service did not accept it.'))
             .catch((failure: unknown) => setTested(failure instanceof Error ? failure.message : String(failure)))
         }}>Send a test</button>
       )}

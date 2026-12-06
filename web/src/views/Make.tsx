@@ -14,8 +14,8 @@ function size(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function Make({ refreshKey }: { refreshKey: number }) {
-  const [files, setFiles] = useState<MadeFile[]>()
+export function Make({ refreshKey, scopeId }: { refreshKey: number; scopeId?: string }) {
+  const [allFiles, setFiles] = useState<MadeFile[]>()
   const [error, setError] = useState<string>()
   const [open, setOpen] = useState<MadeFile>()
 
@@ -26,6 +26,8 @@ export function Make({ refreshKey }: { refreshKey: number }) {
       .catch((failure: unknown) => { if (live) setError(failure instanceof Error ? failure.message : String(failure)) })
     return () => { live = false }
   }, [refreshKey])
+
+  const files = scopeId === undefined ? allFiles : allFiles?.filter(file => file.channelId === scopeId)
 
   if (open !== undefined) return <Viewer file={open} onBack={() => setOpen(undefined)} />
 
@@ -38,7 +40,7 @@ export function Make({ refreshKey }: { refreshKey: number }) {
           <div className="empty">
             <SquarePen size={28} strokeWidth={1.6} />
             <h2>Nothing made yet</h2>
-            <p>Finished work, such as briefs, sheets and pages, collects here when a task saves it.</p>
+            <p>{scopeId === undefined ? 'Finished work, such as briefs, sheets and pages, collects here when a task saves it.' : 'Nothing was made in this channel yet. Open Everything to see all files.'}</p>
           </div>
         )}
         <ul className="made">

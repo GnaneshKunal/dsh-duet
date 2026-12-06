@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto'
 import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ENTER_PAGE, createRemote } from './src/host/remote.js'
 import { createPush } from './src/host/push.js'
 import { createComputer } from './src/host/computer.js'
 import { createApprovals } from './src/host/approvals.js'
@@ -50,6 +51,7 @@ export async function apply(ctx, config = {}) {
   })
 
   const hub = createHub()
+  const remote = createRemote({ port: () => ctx.webServer.port, mountPath: base, logger })
   const push = await createPush({
     file: join(dshHome(), 'state', 'duet', 'push.json'),
     contact: typeof config?.pushContact === 'string' ? config.pushContact : 'mailto:duet@example.com',
@@ -117,10 +119,31 @@ export async function apply(ctx, config = {}) {
         const current = activeSteps.get(session.id)
         return void activeSteps.set(session.id, { label: toolLabel(event.data.name, event.data.arguments), since: current?.since ?? Date.now() })
       }
-      case 'turn/end':
-        return void activeSteps.delete(session.id)
+      case 'turn/end': {
+        const since = activeSteps.get(session.id)?.since
+        activeSteps.delete(session.id)
+        if (since !== undefined) void claimMade(ownerOf(session.id).channelId, since)
+      }
     }
   })
+
+  /**
+   * Files in made/ carry no author, so a file written or changed while a
+   * thread's turn ran is filed under that thread's channel.
+   */
+  async function claimMade(channelId, since) {
+    const owners = store.state.madeOwners ??= {}
+    let changed = false
+    for (const file of await made.list()) {
+      if (file.modifiedAt >= since - 1000 && owners[file.path] !== channelId) {
+        owners[file.path] = channelId
+        changed = true
+      }
+    }
+    if (!changed) return
+    await store.save()
+    pushRev()
+  }
 
   /** Name the Duet thread behind a session, for the Computer tab. */
   const describeOwner = sessionId => {
@@ -485,7 +508,12 @@ export async function apply(ctx, config = {}) {
 
     'POST push/subscribe': async (req, res) => {
       const body = await readJson(req)
-      if (!await push.subscribe(body.endpoint)) return sendJson(res, 400, { error: 'not a browser push endpoint' })
+      if (!await push.subscribe(body.endpoint)) {
+        let where = 'unreadable'
+        try { where = new URL(body.endpoint).hostname } catch {}
+        logger.warn(`duet: refused a push subscription at ${where}`)
+        return sendJson(res, 400, { error: `this browser's push service (${where}) is not supported yet` })
+      }
       sendJson(res, 200, { devices: push.count })
     },
 
@@ -497,7 +525,8 @@ export async function apply(ctx, config = {}) {
 
     'POST push/test': async (_req, res) => {
       pendingNotes = [...pendingNotes, { id: randomUUID(), title: 'Duet', body: 'Notifications are working on this device.', tag: 'duet-test', time: Date.now() }].slice(-5)
-      sendJson(res, 200, { sent: await push.wake(), devices: push.count })
+      const devices = push.count
+      sendJson(res, 200, { sent: await push.wake(), devices })
     },
 
     // Collected by the service worker after a push woke it.
@@ -505,6 +534,30 @@ export async function apply(ctx, config = {}) {
       const notifications = pendingNotes
       pendingNotes = []
       sendJson(res, 200, { notifications })
+    },
+
+    'GET remote': async (_req, res) => {
+      const { base: _base, ...status } = await remote.status()
+      sendJson(res, 200, status)
+    },
+
+    'POST remote': async (req, res) => {
+      const body = await readJson(req)
+      if (typeof body.on !== 'boolean') return sendJson(res, 400, { error: 'on must be true or false' })
+      await (body.on ? remote.enable() : remote.disable())
+      const { base: _base, ...status } = await remote.status()
+      sendJson(res, 200, status)
+    },
+
+    // The address a phone scans. It carries a sign-in code, so it is only
+    // produced when the person asks to see it.
+    'GET remote/link': async (_req, res) => {
+      const status = await remote.status()
+      if (status.state !== 'on') return sendJson(res, 409, { error: 'phone access is off' })
+      const entries = []
+      ctx.emit(ctx.webServer, 'webserver/entry-url', `${status.base}/`, entries)
+      const code = entries.length === 0 ? '' : new URL(entries[0].url).search.slice(1)
+      sendJson(res, 200, { url: status.url, signInUrl: code.length === 0 ? undefined : `${status.base}${base}/enter#${code}` })
     },
 
     'GET computer': async (_req, res) => {
@@ -536,7 +589,8 @@ export async function apply(ctx, config = {}) {
     },
 
     'GET made': async (_req, res) => {
-      sendJson(res, 200, { files: await made.list() })
+      const owners = store.state.madeOwners ?? {}
+      sendJson(res, 200, { files: (await made.list()).map(file => ({ ...file, channelId: owners[file.path] })) })
     },
 
     'GET made/file': async (req, res) => {
@@ -587,6 +641,26 @@ export async function apply(ctx, config = {}) {
       else res.end()
     }
   }
+
+  // The one page reachable without a login: it holds no data and only trades
+  // the code from a scanned link for a login cookie.
+  ctx.effect(
+    () => ctx.webServer.register({
+      kind: 'exact',
+      path: `${base}/enter`,
+      auth: 'anonymous',
+      handler: async (req, res) => {
+        if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; return void res.end() }
+        res.statusCode = 200
+        res.setHeader('content-type', 'text/html; charset=utf-8')
+        res.setHeader('cache-control', 'no-store')
+        res.setHeader('referrer-policy', 'no-referrer')
+        res.setHeader('x-frame-options', 'DENY')
+        res.end(req.method === 'HEAD' ? undefined : ENTER_PAGE)
+      },
+    }),
+    'duet: sign-in landing page',
+  )
 
   ctx.effect(
     () => ctx.webServer.register({

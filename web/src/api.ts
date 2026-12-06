@@ -64,6 +64,8 @@ export interface MadeFile {
   viewable: boolean
   size: number
   modifiedAt: number
+  /** The channel whose work produced the file, when known. */
+  channelId?: string
 }
 
 export interface Routine {
@@ -104,6 +106,18 @@ export interface Note {
   body: string
   tag: string
   target?: { kind: 'task' | 'channel'; id: string }
+}
+
+export interface Remote {
+  /** missing: Tailscale is not installed. stopped: installed but not connected. */
+  state: 'missing' | 'stopped' | 'off' | 'on'
+  name?: string
+  /** This host accepts requests for the tailnet name. */
+  trusted?: boolean
+  /** The address is also open to the public internet (Tailscale Funnel). */
+  public?: boolean
+  url?: string
+  detail?: string
 }
 
 export interface Approval {
@@ -164,6 +178,9 @@ export const api = {
   pushSubscribe: (endpoint: string) => request<{ devices: number }>('POST', 'push/subscribe', { endpoint }),
   pushUnsubscribe: (endpoint: string) => request<{ devices: number }>('POST', 'push/unsubscribe', { endpoint }),
   pushTest: () => request<{ sent: number; devices: number }>('POST', 'push/test', {}),
+  remote: () => request<Remote>('GET', 'remote'),
+  setRemote: (on: boolean) => request<Remote>('POST', 'remote', { on }),
+  remoteLink: () => request<{ url: string; signInUrl?: string }>('GET', 'remote/link'),
   computer: () => request<ComputerState>('GET', 'computer'),
   jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),
   stopJob: (id: string) => request<{ result: string }>('POST', `jobs/${encodeURIComponent(id)}/stop`, {}),

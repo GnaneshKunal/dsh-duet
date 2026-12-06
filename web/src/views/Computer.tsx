@@ -3,6 +3,7 @@ import { ChevronRight, FileText, Laptop, Square, TerminalSquare } from 'lucide-r
 import { api, type ComputerState, type Job, type MadeFile, type Machine, type ThreadRef } from '../api'
 import { Dots } from '../components/Glyphs'
 import { Viewer } from './Make'
+import { Phone } from './Phone'
 
 const PLATFORMS: Record<string, string> = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }
 
@@ -91,6 +92,8 @@ export function Computer({ machine, rev, onOpenThread }: Props) {
             ))}
           </ul>
         </section>
+
+        <Phone />
 
         {state !== undefined && state.jobs.length > 0 && (
           <section className="block">

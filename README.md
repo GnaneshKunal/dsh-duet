@@ -62,6 +62,18 @@ iPhone the page must first be added to the Home Screen. Delivery to a real
 device has not been tested yet. `pushContact` in the plugin config sets the
 VAPID contact (default `mailto:duet@example.com`).
 
+Scope: inside a channel, Tasks, routines and Make show only that channel's
+work; the main thread shows everything. Conversations are separate per channel
+and per task, but all of them share one workspace folder and one memory file.
+A file in `made/` is filed under the channel whose turn wrote it.
+
+Phone access (Computer tab): detects Tailscale, turns `tailscale serve` on and
+off for this host (tailnet only, never Funnel), and shows a QR code. The code
+opens `/duet/enter#<sign-in code>`, the one page served without a login, which
+trades the code for a cookie. The dsh host must be started with
+`--trusted-host <machine>.<tailnet>.ts.net`, or it refuses the phone; the card
+says so when that is missing.
+
 Not built yet: dictation and voice, connectors view, attachments, per-channel
 rules.
 

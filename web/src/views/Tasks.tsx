@@ -8,6 +8,8 @@ interface Props {
   tasks: Task[]
   channels: Channel[]
   approvals: Approval[]
+  /** Set inside a channel: only that channel's routines are listed. */
+  scopeId?: string
   /** Changes when routines may have changed on the host. */
   rev: number
   /** Channel new tasks are filed under. */
@@ -42,7 +44,7 @@ function StatusIcon({ status }: { status: Shown }) {
   return <span className="task-icon done"><Check size={22} strokeWidth={2.2} /></span>
 }
 
-export function Tasks({ tasks, channels, approvals, rev, channelId, openId, onOpen }: Props) {
+export function Tasks({ tasks, channels, approvals, scopeId, rev, channelId, openId, onOpen }: Props) {
   const [scope, setScope] = useState<'today' | 'all'>('today')
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -100,7 +102,7 @@ export function Tasks({ tasks, channels, approvals, rev, channelId, openId, onOp
             <div className="empty compact">
               <ListChecks size={28} strokeWidth={1.6} />
               <h2>{scope === 'today' ? 'Nothing in progress' : 'No tasks yet'}</h2>
-              <p>Add a task below. It runs in its own thread, and shows here as working, needing you, or ready for review.</p>
+              <p>{scopeId === undefined ? 'Add a task below. It runs in its own thread, and shows here as working, needing you, or ready for review.' : 'No tasks in this channel. Open Everything to see tasks from all channels.'}</p>
             </div>
           ) : (
             <ul className="tasks">
@@ -127,7 +129,7 @@ export function Tasks({ tasks, channels, approvals, rev, channelId, openId, onOp
             </ul>
           )}
 
-          <Routines channels={channels} rev={rev} />
+          <Routines channels={channels} rev={rev} scopeId={scopeId} />
         </div>
       </div>
 
@@ -215,8 +217,8 @@ function TaskPage({ task, status, channel, approvals, onBack }: {
 const nextFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /** Schedules the agent set up through dsh's scheduler, for example a morning brief. */
-function Routines({ channels, rev }: { channels: Channel[]; rev: number }) {
-  const [routines, setRoutines] = useState<Routine[]>([])
+function Routines({ channels, rev, scopeId }: { channels: Channel[]; rev: number; scopeId?: string }) {
+  const [all, setRoutines] = useState<Routine[]>([])
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState<string>()
 
@@ -242,6 +244,7 @@ function Routines({ channels, rev }: { channels: Channel[]; rev: number }) {
     }
   }
 
+  const routines = scopeId === undefined ? all : all.filter(r => r.channelId === scopeId)
   if (routines.length === 0) return null
 
   return (

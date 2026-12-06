@@ -26,7 +26,11 @@ async function currentState(): Promise<NotifyState> {
   if (Notification.permission === 'denied') return 'blocked'
   if (Notification.permission !== 'granted') return 'off'
   const reg = await worker()
-  return 'pushManager' in reg && (await reg.pushManager.getSubscription()) !== null ? 'push' : 'page'
+  const subscription = 'pushManager' in reg ? await reg.pushManager.getSubscription() : null
+  if (subscription === null) return 'page'
+  // Register again on every load: cheap, and it repairs a host that lost the device.
+  try { await api.pushSubscribe(subscription.endpoint) } catch { return 'page' }
+  return 'push'
 }
 
 /** Show a notification from an open page, through the worker so a tap can route. */

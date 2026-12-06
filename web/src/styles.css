@@ -393,3 +393,21 @@ h1, h2, p { margin: 0; }
 .popover-row small, .popover-note { color: var(--soft); font-size: 13px; }
 .popover-note { display: block; margin-top: 6px; }
 .popover-link.as-button { width: 100%; margin-top: 10px; padding: 0; border: 0; background: none; font: inherit; font-size: 15px; text-align: left; text-decoration: underline; cursor: pointer; }
+
+/* ---------- phone access ---------- */
+
+.phone { display: block; }
+.phone-head { display: flex; align-items: center; gap: 14px; }
+.phone .notice { margin: 14px 0 0; }
+.phone code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+.phone-url { display: block; margin-top: 14px; color: inherit; font-size: 14px; overflow-wrap: anywhere; text-underline-offset: 3px; }
+.phone-show { margin-top: 14px; width: 100%; }
+.qr { margin: 16px auto 0; width: min(260px, 100%); padding: 10px; border-radius: 18px; background: #fff; }
+.qr svg { display: block; width: 100%; height: auto; }
+.phone .page-note { margin: 12px 0 0; text-align: center; }
+.link-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.switch { flex: none; width: 52px; height: 32px; padding: 3px; border: 0; border-radius: 999px; background: var(--line-strong, #c9c9c4); cursor: pointer; transition: background 0.15s; }
+.switch span { display: block; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25); transition: transform 0.15s; }
+.switch[aria-checked='true'] { background: var(--green); }
+.switch[aria-checked='true'] span { transform: translateX(20px); }
+.switch:disabled { opacity: 0.6; }
