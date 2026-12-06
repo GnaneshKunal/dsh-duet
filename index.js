@@ -89,6 +89,23 @@ export async function apply(ctx, config = {}) {
     }
   })
 
+  /** dsh's schedule catalog, narrowed to live schedules that deliver into a Duet thread. */
+  async function routineList() {
+    const entries = await host.invoke('schedule', 'catalog', {})
+    return (Array.isArray(entries) ? entries : [])
+      .map(entry => ({ entry, owner: ownerOf(entry?.target?.sessionId) }))
+      .filter(({ entry, owner }) => owner !== undefined && entry.status !== 'ended')
+      .map(({ entry, owner }) => ({
+        id: entry.id,
+        title: entry.title,
+        prompt: entry.prompt,
+        status: entry.status,
+        nextAt: entry.status === 'active' ? entry.scheduledAt : undefined,
+        lastAt: entry.lastDelivery?.deliveredAt,
+        ...owner,
+      }))
+  }
+
   /** After a host restart a task may still say `working` with no turn running. */
   let reconciled = false
   async function reconcileTasks() {
@@ -246,6 +263,31 @@ export async function apply(ctx, config = {}) {
       if (!await store.removeTask(id)) return sendJson(res, 404, { error: 'no such task' })
       hub.broadcast('tasks', taskList())
       sendJson(res, 200, { ok: true })
+    },
+
+    'GET routines': async (_req, res) => {
+      sendJson(res, 200, { routines: await routineList() })
+    },
+
+    'POST routines/:id': async (req, res, [id]) => {
+      const body = await readJson(req)
+      // Only schedules that deliver into a Duet thread can be changed from here.
+      if (!(await routineList()).some(r => r.id === id)) return sendJson(res, 404, { error: 'no such routine' })
+      switch (body.action) {
+        case 'pause':
+        case 'resume':
+          await host.invoke('schedule', 'edit', { request: { id, action: 'update', patch: { active: body.action === 'resume' } } })
+          break
+        case 'run':
+          await host.invoke('schedule', 'run', { request: { id } })
+          break
+        case 'delete':
+          await host.invoke('schedule', 'edit', { request: { id, action: 'delete' } })
+          break
+        default:
+          return sendJson(res, 400, { error: 'action must be pause, resume, run or delete' })
+      }
+      sendJson(res, 200, { routines: await routineList() })
     },
 
     'GET made': async (_req, res) => {

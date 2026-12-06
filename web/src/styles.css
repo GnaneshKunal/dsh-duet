@@ -339,3 +339,11 @@ h1, h2, p { margin: 0; }
 .viewer .prose h1 { font-size: 1.35em; }
 .viewer .prose pre { background: var(--bubble); }
 .task-bar a.mini { text-decoration: none; }
+
+/* ---------- routines ---------- */
+
+.routines { margin-top: 28px; }
+.routines h2 { margin: 0 8px 6px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.routine { display: flex; gap: 14px; align-items: flex-start; padding: 12px 8px; }
+.routine-actions { display: flex; flex: none; }
+.empty.compact { margin: 0 auto; padding: 20px 12px; }

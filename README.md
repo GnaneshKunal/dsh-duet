@@ -45,5 +45,14 @@ Duet is a face on dsh. The plugin owns only what dsh has no concept of
 
 ## Status
 
-Working: main thread, channels, streaming chat, stop, approval cards.
-Not built yet: tasks, Make, routines, memory, dictation and voice, computer view, notifications.
+Working: main thread, channels, streaming chat, stop, approval cards, tasks
+(own thread per task, live status), Make (files in `made/`), routines (created
+by the agent through dsh's scheduler; listed, paused, run and deleted from the
+Tasks tab), persona and shared memory.
+
+Not built yet: dictation and voice, computer view, notifications, connectors
+view, attachments, tasks started by the agent from a chat message, per-channel
+rules.
+
+Known: schedules live in the shared dsh home, so a routine created on the
+`duet-dev` host is also visible to the main `web` host.

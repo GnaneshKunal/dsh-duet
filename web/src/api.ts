@@ -62,6 +62,17 @@ export interface MadeFile {
   modifiedAt: number
 }
 
+export interface Routine {
+  id: string
+  title: string
+  prompt: string
+  status: 'active' | 'paused' | string
+  nextAt?: string
+  lastAt?: string
+  channelId?: string
+  taskId?: string
+}
+
 export interface Approval {
   id: string
   channelId?: string
@@ -113,6 +124,9 @@ export const api = {
   createTask: (text: string, channelId?: string) => request<{ task: Task }>('POST', 'tasks', { text, channelId, timeZone }),
   setTaskStatus: (id: string, status: 'done' | 'review') => request<{ task: Task }>('POST', `tasks/${id}/status`, { status }),
   removeTask: (id: string) => request<{ ok: true }>('DELETE', `tasks/${id}`, {}),
+  routines: () => request<{ routines: Routine[] }>('GET', 'routines'),
+  routineAction: (id: string, action: 'pause' | 'resume' | 'run' | 'delete') =>
+    request<{ routines: Routine[] }>('POST', `routines/${encodeURIComponent(id)}`, { action }),
   made: () => request<{ files: MadeFile[] }>('GET', 'made'),
   madeUrl: (path: string, download = false) => `./api/made/file?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`,
   decide: (id: string, decision: 'allow' | 'reject') => request<{ ok: true }>('POST', `approvals/${id}`, { decision }),

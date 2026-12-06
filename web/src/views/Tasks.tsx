@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowUp, Check, CircleDot, ListChecks, Mic, RotateCcw, ShieldQuestion, Trash2 } from 'lucide-react'
-import { api, type Approval, type Channel, type Task } from '../api'
+import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowLeft, ArrowUp, CalendarClock, Check, CircleDot, ListChecks, Mic, Pause, Play, RotateCcw, ShieldQuestion, Trash2, Zap } from 'lucide-react'
+import { api, type Approval, type Channel, type Routine, type Task } from '../api'
 import { Dots } from '../components/Glyphs'
 import { Chat } from './Chat'
 
@@ -95,7 +95,7 @@ export function Tasks({ tasks, channels, approvals, channelId, openId, onOpen }:
           </div>
 
           {visible.length === 0 ? (
-            <div className="empty">
+            <div className="empty compact">
               <ListChecks size={28} strokeWidth={1.6} />
               <h2>{scope === 'today' ? 'Nothing in progress' : 'No tasks yet'}</h2>
               <p>Add a task below. It runs in its own thread, and shows here as working, needing you, or ready for review.</p>
@@ -124,6 +124,8 @@ export function Tasks({ tasks, channels, approvals, channelId, openId, onOpen }:
               })}
             </ul>
           )}
+
+          <Routines channels={channels} />
         </div>
       </div>
 
@@ -205,5 +207,70 @@ function TaskPage({ task, status, channel, approvals, onBack }: {
         approvals={approvals}
       />
     </>
+  )
+}
+
+const nextFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+
+/** Schedules the agent set up through dsh's scheduler, for example a morning brief. */
+function Routines({ channels }: { channels: Channel[] }) {
+  const [routines, setRoutines] = useState<Routine[]>([])
+  const [error, setError] = useState<string>()
+  const [busy, setBusy] = useState<string>()
+
+  useEffect(() => {
+    let live = true
+    const load = () => api.routines().then(value => { if (live) setRoutines(value.routines) }).catch(() => {})
+    void load()
+    // Next-run times move on their own, so refresh while the tab is open.
+    const timer = setInterval(load, 30_000)
+    return () => { live = false; clearInterval(timer) }
+  }, [])
+
+  async function act(routine: Routine, action: 'pause' | 'resume' | 'run' | 'delete') {
+    if (action === 'delete' && !window.confirm(`Delete the routine "${routine.title}"?`)) return
+    setBusy(routine.id)
+    setError(undefined)
+    try {
+      setRoutines((await api.routineAction(routine.id, action)).routines)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  if (routines.length === 0) return null
+
+  return (
+    <section className="routines">
+      <h2>Routines</h2>
+      <ul className="tasks">
+        {routines.map(routine => {
+          const channel = channels.find(c => c.id === routine.channelId)
+          const paused = routine.status !== 'active'
+          return (
+            <li key={routine.id} className="routine">
+              <span className="task-icon done"><CalendarClock size={22} strokeWidth={1.8} /></span>
+              <span className="task-body">
+                <span className="task-title">{routine.title}</span>
+                <span className="task-sub">
+                  {paused ? <b data-status="done">Paused</b> : routine.nextAt !== undefined ? <>Next {nextFormat.format(new Date(routine.nextAt))}</> : 'Scheduled'}
+                  {channel !== undefined && !channel.main && <> · #{channel.name}</>}
+                </span>
+              </span>
+              <span className="routine-actions">
+                <button className="icon-button" disabled={busy === routine.id} aria-label={`Run ${routine.title} now`} title="Run now" onClick={() => void act(routine, 'run')}><Zap size={17} /></button>
+                <button className="icon-button" disabled={busy === routine.id} aria-label={paused ? `Resume ${routine.title}` : `Pause ${routine.title}`} title={paused ? 'Resume' : 'Pause'} onClick={() => void act(routine, paused ? 'resume' : 'pause')}>
+                  {paused ? <Play size={17} /> : <Pause size={17} />}
+                </button>
+                <button className="icon-button" disabled={busy === routine.id} aria-label={`Delete ${routine.title}`} title="Delete" onClick={() => void act(routine, 'delete')}><Trash2 size={16} /></button>
+              </span>
+            </li>
+          )
+        })}
+      </ul>
+      {error !== undefined && <p className="notice" role="alert">{error}</p>}
+    </section>
   )
 }
