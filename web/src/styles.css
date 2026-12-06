@@ -411,3 +411,5 @@ h1, h2, p { margin: 0; }
 .switch[aria-checked='true'] { background: var(--green); }
 .switch[aria-checked='true'] span { transform: translateX(20px); }
 .switch:disabled { opacity: 0.6; }
+
+.phone .phone-scope { text-align: left; }

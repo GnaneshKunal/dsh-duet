@@ -68,7 +68,8 @@ and per task, but all of them share one workspace folder and one memory file.
 A file in `made/` is filed under the channel whose turn wrote it.
 
 Phone access (Computer tab): detects Tailscale, turns `tailscale serve` on and
-off for this host (tailnet only, never Funnel), and shows a QR code. The code
+off for this host (tailnet only; it never enables Funnel itself, but shows and
+can switch off a Funnel address set up by hand), and shows a QR code. The code
 opens `/duet/enter#<sign-in code>`, the one page served without a login, which
 trades the code for a cookie. The dsh host must be started with
 `--trusted-host <machine>.<tailnet>.ts.net`, or it refuses the phone; the card

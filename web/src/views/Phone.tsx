@@ -7,7 +7,7 @@ const STATE_TEXT: Record<Remote['state'], string> = {
   missing: 'Tailscale is not installed on this computer.',
   stopped: 'Tailscale is installed but not connected.',
   off: 'Off. Only this computer can open Duet.',
-  on: 'On for your own Tailscale devices.',
+  on: 'On.',
 }
 
 /** Reach Duet from a phone over Tailscale: status, on/off, and a code to scan. */
@@ -25,7 +25,7 @@ export function Phone() {
   }, [])
 
   async function toggle(on: boolean) {
-    if (!on && remote?.public === true && !window.confirm('This address was also opened to the public internet outside Duet. Turning it off closes that too. Continue?')) return
+    if (!on && remote?.public === true && !window.confirm('This address is open to the public internet through Tailscale Funnel. Turning it off closes it; the switch can only turn it back on for your own Tailscale devices. Continue?')) return
     setBusy(true)
     setError(undefined)
     setLink(undefined)
@@ -74,13 +74,17 @@ export function Phone() {
         </div>
 
         {remote?.state === 'on' && remote.public === true && (
-          <p className="notice">This address is also open to the public internet through Tailscale Funnel, set up outside Duet. Sign-in is still required.</p>
+          <p className="notice">Open to the public internet through Tailscale Funnel, so the phone does not need Tailscale. Sign-in is still required.</p>
         )}
         {usable && remote.trusted === false && (
           <p className="notice">
             This dsh host was not started to answer at <b>{remote.name}</b>, so the phone would be refused.
             Restart it with <code>--trusted-host {remote.name}</code>.
           </p>
+        )}
+
+        {remote?.state === 'on' && remote.public !== true && (
+          <p className="page-note phone-scope">Reachable only from your own Tailscale devices.</p>
         )}
 
         {remote?.state === 'on' && remote.trusted !== false && (
@@ -92,7 +96,7 @@ export function Phone() {
               <>
                 <div className="qr" role="img" aria-label="Code to open Duet on a phone" dangerouslySetInnerHTML={{ __html: renderSVG(code, { border: 2, ecc: 'M' }) }} />
                 <p className="page-note">
-                  Scan with the phone's camera while Tailscale is on. {link?.signInUrl !== undefined && 'The code also signs the phone in, so treat it like a password. '}
+                  Scan with the phone's camera{remote.public === true ? '' : ' while Tailscale is on'}. {link?.signInUrl !== undefined && 'The code also signs the phone in, so treat it like a password. '}
                   <button className="link-button" onClick={() => setLink(undefined)}>Hide</button>
                 </p>
               </>
