@@ -1,120 +1,199 @@
 # dsh-duet
 
-A messaging-style web app for DeepSeek Harness, served by the dsh web host at `/duet`.
+A messaging-style app for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (dsh).
+You message an agent that works on your own computer, from the desktop or from
+your phone: channels, tasks that run on their own, finished work, routines,
+dictation and a voice mode.
 
-- **Channels**: each channel is one long-lived dsh session. All channels share one workspace (`~/.dsh/duet`, or `DSH_DUET_WORKSPACE`), seeded with `AGENTS.md` (persona), `MEMORY.md` (shared memory) and `made/` (finished work). Plugin state lives in `~/.dsh/state/duet/state.json`.
-- **Host plugin** (`index.js`, `src/host`): a small JSON + SSE API at `/duet/api/*` over dsh's own session Remotes. Every route uses the web server's default `required` auth.
-- **Web app** (`web/`): Vite + React, built to `web/dist` and served by the plugin.
+Duet is a dsh plugin. It serves a web app at `/duet` on the dsh web host you
+already run, and reuses dsh for everything dsh already does: sessions,
+approvals, scheduling, background jobs, connectors and speech. The plugin only
+adds what dsh has no concept of: channels, a task list and the screens.
+
+This is an independent project. It is not affiliated with or endorsed by
+DeepSeek or any other company. It is early (`0.0.1`) and built against one dsh
+version, `0.2.3-alpha.4`.
+
+## What it does
+
+- **Chat and channels.** A main thread ("Everything") plus channels. Each
+  channel is one long-lived dsh session; all of them share one workspace and
+  one memory file. The agent can create a channel when you ask. A channel can
+  carry standing rules.
+- **Tasks.** Hand off work that runs in its own thread, from the Tasks tab or
+  by asking in chat. Each task shows as working, needing you, or ready for
+  review, and reports back into the channel it came from.
+- **Approvals.** When the agent needs permission, a card appears in the thread
+  with Approve once and Decline.
+- **Routines.** Schedules the agent sets up through dsh's scheduler, such as a
+  weekday morning brief. Pause, resume, run now or delete them from the Tasks
+  tab.
+- **Make.** Files the agent finishes into the workspace's `made/` folder, with
+  a viewer.
+- **Computer.** The machine, what is running now, background jobs with their
+  output and a stop button, workspace files, connectors and phone access.
+- **Attachments.** Send files and photos; the agent opens them from the
+  workspace.
+- **Dictation.** Speak into the message box; the words land in your draft.
+- **Voice mode.** A hands-free conversation: it listens, answers out loud while
+  it is still writing, and listens again.
+- **Phone.** Installable to the home screen, with touch gestures,
+  notifications and a QR code for signing in over Tailscale.
+- **Live.** Every open page follows changes as they happen; nothing needs a
+  refresh.
+
+## Requirements
+
+- dsh `0.2.3-alpha.4` with the web host (`dsh web`), and Node 22 or later.
+- A model configured in your dsh profile. Attachments with pictures need a
+  model that accepts images.
+- Optional, for dictation and voice mode: the
+  `@deepseek-ai/dsh-experimental-voice-input-bundle` in the profile.
+- Optional, for phone access: [Tailscale](https://tailscale.com) on the
+  computer and the phone.
+
+## Install
+
+Build the web app, then add the plugin to a dsh profile:
+
+    git clone https://github.com/GnaneshKunal/dsh-duet
+    cd dsh-duet/web && npm install && npm run build && cd ..
+    dsh plugin --profile web add "$(pwd)"
+
+Restart the dsh web host, sign in as usual, and open `/duet/` on the same
+address, for example `http://127.0.0.1:3080/duet/`.
+
+On first start the plugin creates the workspace and seeds it with `AGENTS.md`
+(how the agent should behave), `MEMORY.md` (shared memory) and `made/`.
+Existing files are never overwritten.
+
+## Settings
+
+Set these on the plugin's entry in the profile's `cordis.patch.yml`:
+
+| Setting | Default | Purpose |
+|---|---|---|
+| `path` | `/duet` | Where the app is mounted. |
+| `workspacePath` | `~/.dsh/duet` (or `DSH_DUET_WORKSPACE`) | The folder all channels and tasks work in. |
+| `voice` | `Samantha` | The macOS system voice used for spoken replies. |
+| `pushContact` | `mailto:duet@example.com` | Contact address sent to push services (VAPID). |
+
+Plugin state (channels, tasks, push subscriptions) is kept under
+`~/.dsh/state/duet/`.
+
+## Using it from a phone
+
+The Computer tab has a Phone card. It detects Tailscale and can turn
+`tailscale serve` on and off for the dsh host, which makes Duet reachable from
+your own devices on your tailnet over HTTPS. It then shows a QR code that
+signs the phone in.
+
+- Start the dsh host with `--trusted-host <machine>.<tailnet>.ts.net`, or dsh
+  refuses requests that arrive under that name. The card says so when it is
+  missing.
+- The card never makes Duet public. If you set up Tailscale Funnel by hand, the
+  card shows that and can switch it off.
+- The QR code opens `/duet/enter`, the only page served without a login. It
+  trades a sign-in code for a cookie. The code stays valid until the host
+  restarts, so treat the QR code like a password.
+- On an iPhone, use Share → Add to Home Screen. Notifications only work from
+  the installed app.
+
+## Dictation and voice
+
+Both need dsh's voice input bundle in the profile. The recogniser is whichever
+one the profile selects; with the local SenseVoice provider no audio leaves the
+computer. Without the bundle the microphone buttons stay disabled.
+
+**Dictation.** The page records the microphone, converts the recording to the
+16 kHz mono WAV that dsh's `speech.transcribe` expects, and puts the recognised
+words into the draft. Recordings are limited by the profile's speech settings
+(two minutes by default).
+
+**Voice mode.** The round button opens a bar above the message box; the
+conversation stays on screen.
+
+- It detects the end of a sentence by silence and sends what you said.
+- The reply is spoken while it streams: each finished sentence is synthesized
+  at once, and the pieces play back to back.
+- Only the opening sentences are read out. From the first list item, table or
+  code block on, the reply is for reading.
+- Talk over the reply or tap the circle to stop it. Mute stops it hearing you.
+- It keeps running when you switch tabs or channels, shown as a pill at the
+  top, until you end it.
+
+Spoken replies come from dsh's `textToSpeech` service when the profile has a
+working provider (add `@deepseek-ai/dsh-read-aloud-bundle`). Otherwise a Mac
+host speaks with a system voice through `say`, and as a last resort the phone
+or browser uses its own voice.
+
+## Notifications
+
+With permission, a hidden page shows a notification for a finished reply, a
+finished task or an approval request. When no page is connected the host sends
+a Web Push instead. The push carries no content; the service worker fetches the
+text from your own host with the login cookie. Push needs HTTPS or localhost.
+
+## How it is built
+
+- **Host plugin** (`index.js`, `src/host/`): a small JSON and server-sent-events
+  API at `/duet/api/*` on top of dsh's own services. Every route requires the
+  dsh login, except the sign-in page described above.
+- **Web app** (`web/`): Vite, React and TypeScript, built to `web/dist` and
+  served by the plugin.
+
+| Feature | dsh piece it uses |
+|---|---|
+| Chat, channels, task threads | Session Remotes (`session.create`, `prompt`, `follow`, `cancel`) |
+| Approvals | dsh approval requests |
+| Routines | The schedule plugin and its agent tool |
+| Background jobs | The job registry |
+| Connectors | The MCP manager (status and reconnect) |
+| Dictation, voice input | The `speech` Remote |
+| Spoken replies | The `textToSpeech` service |
+| Memory, persona | Instructions files in the shared workspace |
+| Starting tasks and channels from chat | Two agent tools the plugin registers, `start_task` and `create_channel` |
+
+Things dsh has no concept of, and how Duet handles them:
+
+- **Channel rules.** dsh has no per-session instructions, so a channel's rules
+  travel in front of your next message inside a marked block that the page cuts
+  out of the thread. They are sent once, and again after a change or a
+  compaction.
+- **Scope.** Inside a channel, Tasks, routines and Make show only that
+  channel's work; the main thread shows everything. A file in `made/` is filed
+  under the channel whose turn wrote it.
+- **Attachments.** Uploads (25 MB each) go to the workspace's `inbox/` folder
+  and the message names them on its last line.
 
 ## Develop
 
-A separate profile keeps restarts away from the main `web` profile:
+A separate dsh profile keeps restarts away from the profile you use every day.
+Create one (called `duet-dev` here) that lists `dsh-duet` in its bundles, links this checkout as a
+dependency, uses its own port, and points `hmr.root` at the checkout so host
+files hot-reload. Then:
 
-    dsh duet-dev --no-open        # host on http://127.0.0.1:3083, prints a login URL
+    dsh duet-dev --no-open        # prints a login URL
     cd web && npm run dev         # rebuilds web/dist on change
 
-Open the printed login URL once, then go to `http://127.0.0.1:3083/duet/`.
-Host files hot-reload (the profile's `hmr.root` points at this checkout).
+Open the printed login URL once, then go to `/duet/` on that host.
 
-## Install into the main profile
+## Known limits
 
-    cd web && npm run build
-    dsh plugin --profile web add /Users/gnanesh/self/dsh-duet
+- Built and tested against one dsh version; dsh's plugin interfaces are still
+  changing.
+- Push delivery to a real device and several phone behaviours (keyboard,
+  microphone echo in voice mode) have had little real-device testing.
+- Voice mode's wait before the first spoken word is mostly the model's own
+  time to its first word.
+- Schedules live in the shared dsh home, so a routine created on one profile's
+  host is visible to the others.
+- The rules for tasks, channels and attachments live in the workspace
+  `AGENTS.md`, which is seeded once. An older workspace needs new sections
+  added by hand (see `src/host/seed.js`).
+- Servers loaded directly with `dsh-mcp-client`, rather than through the MCP
+  manager, work for the agent but are not listed under Connectors.
 
-Then restart `dsh web`.
+## License
 
-## Reuse map
-
-Duet is a face on dsh. The plugin owns only what dsh has no concept of
-(channels, the task list, the screens); everything else comes from dsh.
-
-| Feature | dsh piece |
-|---|---|
-| Chat, channels | Session Remotes (`session.create`, `prompt`, `follow`) |
-| Approvals | `approval/request` waterfall; later Auto authorization review as the filter |
-| Routines, morning brief | Schedule plugin and its agent tool |
-| Dictation | Voice input (`speech.transcribe`) |
-| Spoken replies | Read aloud |
-| Task progress | Timeline task tree and reports |
-| Computer tab | Persistent terminals, jobs, Computer use |
-| Connectors | Connectors and the MCP manager |
-| Survives restarts | Session auto-resume |
-| Memory, channel rules | Instructions files in the shared workspace |
-| Make tab | `deliverables/presented` events and workspace files |
-| Notifications | `dsh-notify-me` forwarding |
-
-## Status
-
-Working: main thread, channels, streaming chat, stop, approval cards, tasks
-(own thread per task, live status, started from the Tasks tab or by the agent
-with `start_task`, reported back into the channel when finished), channels
-created by the agent with `create_channel`, Make (files in `made/`), routines
-(dsh's scheduler), Computer (machine facts, live work, background jobs from
-dsh's job registry with output and stop, workspace files), persona and shared
-memory. Every open page follows changes live.
-
-Notifications: the page is installable (manifest and service worker). With
-permission, an open but hidden page shows a notification for a finished reply,
-a finished task or an approval request. With no page connected the host sends
-a Web Push. The push carries no payload; the service worker fetches the text
-from this host with the login cookie. Push needs HTTPS or localhost, and on an
-iPhone the page must first be added to the Home Screen. Delivery to a real
-device has not been tested yet. `pushContact` in the plugin config sets the
-VAPID contact (default `mailto:duet@example.com`).
-
-Scope: inside a channel, Tasks, routines and Make show only that channel's
-work; the main thread shows everything. Conversations are separate per channel
-and per task, but all of them share one workspace folder and one memory file.
-A file in `made/` is filed under the channel whose turn wrote it.
-
-Phone access (Computer tab): detects Tailscale, turns `tailscale serve` on and
-off for this host (tailnet only; it never enables Funnel itself, but shows and
-can switch off a Funnel address set up by hand), and shows a QR code. The code
-opens `/duet/enter#<sign-in code>`, the one page served without a login, which
-trades the code for a cookie. The dsh host must be started with
-`--trusted-host <machine>.<tailnet>.ts.net`, or it refuses the phone; the card
-says so when that is missing.
-
-Attachments: the `+` button uploads files or photos (25 MB each) into the
-workspace's `inbox/` folder; the message names them on its last line, the agent
-opens them with `read` or `read_image`, and the bubble shows them as thumbnails
-or chips.
-
-Channel rules: tap the channel chip to rename a channel or give it standing
-rules. dsh has no per-session instructions, so the rules travel in front of the
-person's next message (once, again after a change or a compaction) inside a
-marked block that the page cuts out of the thread. Tasks started from a channel
-begin with its rules.
-
-Touch: the page frame is fixed and only lists scroll; the channel list follows
-the finger from the left edge; on a sub-page the same swipe goes back; the tab
-bar steps aside while the keyboard is open.
-
-Connectors (Computer tab): lists dsh's MCP servers with their live state and a
-reconnect button. Adding and signing in stays in the dsh app's settings.
-
-Dictation: the mic records in the page, resamples to the 16 kHz mono WAV that
-dsh's `speech.transcribe` Remote expects, and puts the recognised words into
-the draft. It needs `@deepseek-ai/dsh-experimental-voice-input-bundle` in the
-profile; the recogniser is whichever one the profile selects (the dev profile
-uses the local SenseVoice model, so no audio leaves the machine). Without the
-bundle the mic stays disabled.
-
-Voice mode: the round voice button opens a bar above the message box; the
-conversation stays on screen. The page keeps one microphone stream open,
-detects the end of a sentence by silence, transcribes it through the same
-speech service and sends it with a hidden note asking for a short spoken
-answer. The reply is spoken while it streams: each finished sentence is
-synthesized at once and the pieces play back to back. Talking over the reply,
-or tapping the circle, stops it. Only the opening sentences are read out:
-from the first list item, table or code block on, the reply is for reading.
-Voice mode belongs to the app, so it keeps running on other tabs and
-conversations, shown as a pill at the top with mute and end buttons. Speech comes from dsh's `textToSpeech`
-service when the profile has a working provider; otherwise a Mac host speaks
-with a system voice (`say`, plugin config `voice`, default Samantha), and as a
-last resort the device's own voice is used.
-
-Known: schedules live in the shared dsh home, so a routine created on the
-`duet-dev` host is also visible to the main `web` host. The task and channel
-rules live in the workspace `AGENTS.md`, which is seeded once and never
-overwritten; an existing workspace needs those sections added by hand.
+MIT. See [LICENSE](LICENSE).
