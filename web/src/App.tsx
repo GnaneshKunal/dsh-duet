@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Laptop, ListChecks, MessageCircle, SquarePen } from 'lucide-react'
-import { ApiError, api, type Bootstrap, type Channel } from './api'
+import { ApiError, api, type Approval, type Bootstrap, type Channel } from './api'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
 import { Chat } from './views/Chat'
@@ -25,6 +25,14 @@ export function App() {
   const [channelId, setChannelId] = useState<string>()
   const [drawer, setDrawer] = useState(false)
   const [account, setAccount] = useState(false)
+  const [approvals, setApprovals] = useState<Approval[]>([])
+
+  // App-level updates: what is waiting on the person, across every channel.
+  useEffect(() => {
+    const source = new EventSource(api.streamUrl)
+    source.addEventListener('approvals', event => setApprovals(JSON.parse((event as MessageEvent<string>).data) as Approval[]))
+    return () => source.close()
+  }, [])
 
   useEffect(() => {
     api.bootstrap().then(value => {
@@ -69,6 +77,7 @@ export function App() {
     <ChannelList
       channels={boot.channels}
       activeId={channelId}
+      waiting={new Set(approvals.map(a => a.channelId))}
       onOpen={openChannel}
       onCreate={createChannel}
       onRemove={removeChannel}
@@ -89,6 +98,7 @@ export function App() {
         <header className="topbar">
           <button className="round menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
             <MenuGlyph />
+            {approvals.some(a => a.channelId !== channelId) && <span className="badge" aria-label="Something needs you" />}
           </button>
           <div className="topbar-center">
             <button className="round orb" aria-label="Main thread" onClick={() => {
@@ -115,7 +125,7 @@ export function App() {
           </div>
         </header>
 
-        {tab === 'chat' && <Chat channel={channel} />}
+        {tab === 'chat' && <Chat channel={channel} approvals={approvals.filter(a => a.channelId === channel?.id)} />}
         {tab === 'tasks' && <Tasks />}
         {tab === 'make' && <Make />}
         {tab === 'computer' && <Computer machine={boot.machine} />}

@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { Check, ChevronRight, X } from 'lucide-react'
-import type { Channel } from '../api'
+import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
+import { api, type Approval, type Channel } from '../api'
 import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
 import { useThread, type Item, type Step } from '../thread'
@@ -10,7 +10,7 @@ import { useThread, type Item, type Step } from '../thread'
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 const dayKey = (time: number) => new Date(time).toDateString()
 
-export function Chat({ channel }: { channel?: Channel }) {
+export function Chat({ channel, approvals }: { channel?: Channel; approvals: Approval[] }) {
   const { thread, send, stop } = useThread(channel?.id)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
@@ -19,7 +19,7 @@ export function Chat({ channel }: { channel?: Channel }) {
   useLayoutEffect(() => {
     const element = scroller.current
     if (element !== null && pinned.current) element.scrollTop = element.scrollHeight
-  }, [thread.items, thread.streaming, thread.running])
+  }, [thread.items, thread.streaming, thread.running, approvals.length])
 
   useEffect(() => { pinned.current = true }, [channel?.id])
 
@@ -67,7 +67,9 @@ export function Chat({ channel }: { channel?: Channel }) {
             <div className="bubble assistant streaming"><Prose text={thread.streaming} /></div>
           )}
 
-          {thread.running && thread.streaming.length === 0 && (
+          {approvals.map(approval => <ApprovalCard key={approval.id} approval={approval} />)}
+
+          {thread.running && thread.streaming.length === 0 && approvals.length === 0 && (
             <div className="working" role="status">
               <Dots />
               <span>{activeStep?.label ?? (thread.thinking ? 'Thinking' : 'Working')}</span>
@@ -89,6 +91,39 @@ export function Chat({ channel }: { channel?: Channel }) {
         />
       </div>
     </>
+  )
+}
+
+function ApprovalCard({ approval }: { approval: Approval }) {
+  const [busy, setBusy] = useState<'allow' | 'reject'>()
+  const [error, setError] = useState<string>()
+
+  async function decide(decision: 'allow' | 'reject') {
+    setBusy(decision)
+    setError(undefined)
+    try {
+      await api.decide(approval.id, decision)
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+      setBusy(undefined)
+    }
+  }
+
+  return (
+    <div className="card approval" role="group" aria-label="Approval needed">
+      <div className="approval-head"><ShieldQuestion size={18} strokeWidth={1.9} /><span>Needs your OK</span></div>
+      <code className="approval-action">{approval.action}</code>
+      {approval.reason !== undefined && <p className="approval-reason">{approval.reason}</p>}
+      <div className="approval-buttons">
+        <button className="button quiet" disabled={busy !== undefined} onClick={() => void decide('reject')}>
+          {busy === 'reject' ? 'Declining…' : 'Decline'}
+        </button>
+        <button className="button" disabled={busy !== undefined} onClick={() => void decide('allow')}>
+          {busy === 'allow' ? 'Approving…' : 'Approve once'}
+        </button>
+      </div>
+      {error !== undefined && <p className="approval-error" role="alert">{error}</p>}
+    </div>
   )
 }
 

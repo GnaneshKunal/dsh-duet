@@ -6,12 +6,14 @@ import { Mark } from './Glyphs'
 interface Props {
   channels: Channel[]
   activeId?: string
+  /** Channels with something waiting on the person. */
+  waiting: Set<string | undefined>
   onOpen: (id: string) => void
   onCreate: (name: string) => Promise<void>
   onRemove: (channel: Channel) => Promise<void>
 }
 
-export function ChannelList({ channels, activeId, onOpen, onCreate, onRemove }: Props) {
+export function ChannelList({ channels, activeId, waiting, onOpen, onCreate, onRemove }: Props) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -54,6 +56,7 @@ export function ChannelList({ channels, activeId, onOpen, onCreate, onRemove }: 
         <button className="channel" aria-current={activeId === main.id ? 'page' : undefined} onClick={() => onOpen(main.id)}>
           <span className="channel-icon"><Mark size={18} /></span>
           <span className="channel-name">{main.name}</span>
+          {waiting.has(main.id) && <span className="needs">Needs you</span>}
         </button>
       )}
 
@@ -67,6 +70,7 @@ export function ChannelList({ channels, activeId, onOpen, onCreate, onRemove }: 
           <button className="channel" aria-current={activeId === channel.id ? 'page' : undefined} onClick={() => onOpen(channel.id)}>
             <span className="channel-icon"><Hash size={17} strokeWidth={1.8} /></span>
             <span className="channel-name">{channel.name}</span>
+            {waiting.has(channel.id) && <span className="needs">Needs you</span>}
           </button>
           <button className="icon-button channel-remove" aria-label={`Remove ${channel.name}`} onClick={() => void remove(channel)}>
             <Trash2 size={15} />

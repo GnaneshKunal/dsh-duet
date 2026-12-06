@@ -271,3 +271,19 @@ h1, h2, p { margin: 0; }
 .splash h1 { font-size: 22px; font-weight: 600; }
 .splash p { max-width: 360px; color: var(--soft); }
 .button { margin-top: 8px; padding: 11px 22px; border-radius: 999px; background: var(--ink); color: var(--bg); font-weight: 500; text-decoration: none; }
+
+/* ---------- approvals ---------- */
+
+.approval { align-self: stretch; display: grid; gap: 10px; }
+.approval-head { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.approval-action { display: block; padding: 10px 12px; border-radius: 12px; background: var(--bubble); font: 14px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; white-space: pre-wrap; }
+.approval-reason { color: var(--soft); font-size: 15px; }
+.approval-error { color: var(--red); font-size: 14px; }
+.approval-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+.approval-buttons .button { margin: 0; padding: 9px 18px; font-size: 15px; }
+.button:disabled { opacity: 0.5; }
+.button.quiet { background: var(--bubble); color: var(--ink); }
+
+.menu-button { position: relative; }
+.badge { position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--blue); border: 2px solid var(--card); }
+.needs { margin-left: auto; flex: none; padding: 1px 8px; border-radius: 999px; background: var(--blue); color: var(--card); font-size: 12px; font-weight: 600; }

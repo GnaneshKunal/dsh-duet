@@ -23,7 +23,27 @@ Host files hot-reload (the profile's `hmr.root` points at this checkout).
 
 Then restart `dsh web`.
 
+## Reuse map
+
+Duet is a face on dsh. The plugin owns only what dsh has no concept of
+(channels, the task list, the screens); everything else comes from dsh.
+
+| Feature | dsh piece |
+|---|---|
+| Chat, channels | Session Remotes (`session.create`, `prompt`, `follow`) |
+| Approvals | `approval/request` waterfall; later Auto authorization review as the filter |
+| Routines, morning brief | Schedule plugin and its agent tool |
+| Dictation | Voice input (`speech.transcribe`) |
+| Spoken replies | Read aloud |
+| Task progress | Timeline task tree and reports |
+| Computer tab | Persistent terminals, jobs, Computer use |
+| Connectors | Connectors and the MCP manager |
+| Survives restarts | Session auto-resume |
+| Memory, channel rules | Instructions files in the shared workspace |
+| Make tab | `deliverables/presented` events and workspace files |
+| Notifications | `dsh-notify-me` forwarding |
+
 ## Status
 
-Working: main thread, channels, streaming chat, stop.
-Not built yet: tasks, Make, routines, approvals, dictation and voice, computer view, notifications.
+Working: main thread, channels, streaming chat, stop, approval cards.
+Not built yet: tasks, Make, routines, memory, dictation and voice, computer view, notifications.

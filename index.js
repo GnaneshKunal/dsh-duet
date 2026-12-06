@@ -12,10 +12,12 @@
 import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createApprovals } from './src/host/approvals.js'
 import { createHostApi } from './src/host/hostapi.js'
+import { createHub } from './src/host/hub.js'
 import { openSse, readJson, sendJson, serveStatic } from './src/host/http.js'
 import { Store, dshHome } from './src/host/store.js'
-import { compactFrame } from './src/host/wire.js'
+import { compactFrame, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
 export const inject = ['webServer', 'typertGateway', 'connection']
@@ -38,6 +40,31 @@ export async function apply(ctx, config = {}) {
     workspacePath,
     logger,
   })
+
+  const hub = createHub()
+
+  /** Which Duet thing owns a session, if any. */
+  const ownerOf = sessionId => {
+    const channel = store.channels.find(c => c.sessionId === sessionId)
+    return channel === undefined ? undefined : { channelId: channel.id }
+  }
+
+  // Tool calls seen on Duet sessions, so an approval card can show the action
+  // being decided. Bounded: only the most recent calls matter.
+  const recentCalls = new Map()
+  ctx.on('session/event', (session, event) => {
+    if (event?.type !== 'tool/call' || ownerOf(session?.id) === undefined) return
+    recentCalls.set(`${session.id}:${event.data.callId}`, toolLabel(event.data.name, event.data.arguments))
+    if (recentCalls.size > 200) recentCalls.delete(recentCalls.keys().next().value)
+  })
+
+  const approvals = createApprovals({
+    ownerOf,
+    labelFor: (sessionId, callId) => recentCalls.get(`${sessionId}:${callId}`),
+    onChange: () => hub.broadcast('approvals', approvals.list()),
+  })
+  ctx.on('approval/request', approvals.answer, { prepend: true })
+  ctx.effect(() => () => approvals.dispose(), 'duet: pending approvals')
 
   /** The main thread exists from the first visit; channels are added by the user. */
   let mainPromise
@@ -95,8 +122,10 @@ export async function apply(ctx, config = {}) {
       if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
       const sse = openSse(req, res)
       try {
+        // `?raw=1` passes dsh's frames through untouched, for development.
+        const raw = new URL(req.url, 'http://duet.invalid').searchParams.get('raw') === '1'
         await host.follow(channel.sessionId, sse.signal, frame => {
-          const compact = compactFrame(frame)
+          const compact = raw ? frame : compactFrame(frame)
           if (compact !== undefined) sse.send('frame', compact)
         }, { maxMessages: 60 })
       } catch (error) {
@@ -125,6 +154,19 @@ export async function apply(ctx, config = {}) {
       if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
       await host.cancel(channel.sessionId)
       sendJson(res, 202, { ok: true })
+    },
+
+    'GET stream': async (req, res) => {
+      const sse = openSse(req, res)
+      hub.add(sse, [['approvals', approvals.list()]])
+      await new Promise(resolve => sse.signal.addEventListener('abort', resolve, { once: true }))
+    },
+
+    'POST approvals/:id': async (req, res, [id]) => {
+      const body = await readJson(req)
+      if (body.decision !== 'allow' && body.decision !== 'reject') return sendJson(res, 400, { error: 'decision must be allow or reject' })
+      if (!approvals.decide(id, body.decision === 'allow')) return sendJson(res, 404, { error: 'this request is no longer waiting' })
+      sendJson(res, 200, { ok: true })
     },
 
     'GET channels/:id/state': async (_req, res, [id]) => {

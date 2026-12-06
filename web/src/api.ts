@@ -41,6 +41,16 @@ export type Frame =
   | { type: 'stream'; op: 'text'; attemptId: string; text: string }
   | { type: 'stream'; op: 'end'; attemptId: string; committed: boolean }
 
+export interface Approval {
+  id: string
+  channelId?: string
+  toolName: string
+  callId?: string
+  action: string
+  reason?: string
+  askedAt: number
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message)
@@ -76,5 +86,7 @@ export const api = {
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   }),
   cancel: (id: string) => request<{ ok: true }>('POST', `channels/${id}/cancel`, {}),
+  decide: (id: string, decision: 'allow' | 'reject') => request<{ ok: true }>('POST', `approvals/${id}`, { decision }),
+  streamUrl: './api/stream',
   eventsUrl: (id: string) => `./api/channels/${id}/events`,
 }
