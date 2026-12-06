@@ -19,7 +19,7 @@ function hostSupport() {
   return support
 }
 
-async function toWav(chunks: Float32Array[], sourceRate: number): Promise<Blob> {
+export async function toWav(chunks: Float32Array[], sourceRate: number): Promise<Blob> {
   const length = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
   const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(length * RATE / sourceRate)), RATE)
   const buffer = offline.createBuffer(1, Math.max(1, length), sourceRate)
@@ -45,7 +45,7 @@ async function toWav(chunks: Float32Array[], sourceRate: number): Promise<Blob> 
   return new Blob([view], { type: 'audio/wav' })
 }
 
-function explain(failure: unknown) {
+export function explain(failure: unknown) {
   const name = failure instanceof DOMException ? failure.name : ''
   if (name === 'NotAllowedError' || name === 'SecurityError') return 'Microphone access is blocked for this page. Allow it in the browser or phone settings.'
   if (name === 'NotFoundError') return 'No microphone was found.'

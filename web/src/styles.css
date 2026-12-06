@@ -507,3 +507,29 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 .recording-time { min-width: 3ch; color: var(--soft); font-variant-numeric: tabular-nums; }
 .recording-note { color: var(--soft); }
 .composer-go.live { background: var(--red); color: #fff; }
+
+/* ---------- voice mode ---------- */
+
+.voice {
+  position: fixed; inset: 0; z-index: 30;
+  display: grid; grid-template-rows: 1fr auto auto auto; justify-items: center; gap: 22px;
+  padding: calc(var(--safe-top) + 28px) 24px calc(var(--safe-bottom) + 28px);
+  background: var(--bg); animation: fade 0.2s ease; touch-action: none;
+}
+.voice-text { align-self: end; width: 100%; max-width: 560px; max-height: 100%; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; text-align: center; touch-action: pan-y; }
+.voice-heard { color: var(--soft); }
+.voice-reply { font-size: 20px; line-height: 1.4; white-space: pre-wrap; }
+.voice-orb {
+  --level: 0;
+  display: grid; place-items: center; width: 200px; height: 200px; border-radius: 50%;
+  background: var(--card); box-shadow: var(--lift), 0 0 0 calc(var(--level) * 46px) var(--hover);
+  transform: scale(calc(1 + var(--level) * 0.1)); transition: transform 0.09s linear, box-shadow 0.12s linear;
+}
+.voice-orb[data-phase='thinking'], .voice-orb[data-phase='transcribing'] { animation: breathe 1.6s ease-in-out infinite; }
+.voice-orb[data-phase='speaking'] { animation: breathe 0.9s ease-in-out infinite; box-shadow: var(--lift), 0 0 0 14px color-mix(in srgb, var(--accent) 22%, transparent); }
+@keyframes breathe { 50% { transform: scale(1.06); } }
+.voice-status { display: grid; justify-items: center; gap: 2px; min-height: 52px; text-align: center; }
+.voice-status b { font-size: 20px; font-weight: 600; }
+.voice-status span { color: var(--soft); font-size: 15px; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-end { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--red); color: #fff; }
+.voice-end:active { transform: scale(0.95); }

@@ -1,0 +1,202 @@
+/**
+ * Voice mode's audio engine: one microphone stream and one audio output for a
+ * whole conversation. It decides when the person has finished a sentence,
+ * hands the recording over for recognition, and plays the spoken reply.
+ */
+
+import { api } from './api'
+import { explain, toWav } from './dictation'
+
+export type VoicePhase =
+  /** Waiting for the person to start talking. */
+  | 'listening'
+  /** The person is talking. */
+  | 'hearing'
+  /** Turning the recording into words. */
+  | 'transcribing'
+  /** The agent is working on its answer. */
+  | 'thinking'
+  | 'speaking'
+
+interface Callbacks {
+  onPhase: (phase: VoicePhase) => void
+  onLevel: (level: number) => void
+  /** The person said something; send it. */
+  onHeard: (text: string) => void
+  onError: (message: string) => void
+}
+
+/** Quiet this long after speech means the sentence is over. */
+const END_SILENCE_MS = 1000
+const MIN_SPEECH_MS = 300
+const MAX_UTTERANCE_MS = 60_000
+
+export class VoiceSession {
+  private context?: AudioContext
+  private stream?: MediaStream
+  private nodes: AudioNode[] = []
+  private phase: VoicePhase = 'listening'
+  private chunks: Float32Array[] = []
+  private preroll: Float32Array[] = []
+  private floor = 0.004
+  private loud = 0
+  private speechMs = 0
+  private silenceMs = 0
+  private speechAbort?: AbortController
+  private closed = false
+
+  constructor(private readonly callbacks: Callbacks) {}
+
+  /** Must be called from a tap: phones only start audio on a gesture. */
+  async start() {
+    try {
+      this.context = new AudioContext()
+      await this.context.resume()
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      if (this.closed) return this.stop()
+      const input = this.context.createMediaStreamSource(this.stream)
+      const tap = this.context.createScriptProcessor(2048, 1, 1)
+      const mute = this.context.createGain()
+      mute.gain.value = 0
+      tap.onaudioprocess = event => this.hear(event.inputBuffer.getChannelData(0))
+      input.connect(tap); tap.connect(mute); mute.connect(this.context.destination)
+      this.nodes = [input, tap, mute]
+      this.setPhase('listening')
+    } catch (failure) {
+      this.callbacks.onError(explain(failure))
+      this.stop()
+    }
+  }
+
+  private setPhase(phase: VoicePhase) {
+    this.phase = phase
+    if (phase === 'listening') { this.chunks = []; this.preroll = []; this.loud = 0; this.speechMs = 0; this.silenceMs = 0 }
+    this.callbacks.onPhase(phase)
+  }
+
+  private hear(samples: Float32Array) {
+    if (this.context === undefined || (this.phase !== 'listening' && this.phase !== 'hearing')) return
+    let sum = 0
+    for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
+    const rms = Math.sqrt(sum / samples.length)
+    const ms = samples.length / this.context.sampleRate * 1000
+    this.callbacks.onLevel(Math.min(1, rms * 7))
+
+    // The room's own noise: follows quiet moments quickly and loud ones slowly.
+    this.floor = rms < this.floor ? rms * 0.3 + this.floor * 0.7 : this.floor * 1.002
+    const speaking = rms > Math.max(0.012, this.floor * 3.5)
+    const copy = new Float32Array(samples)
+
+    if (this.phase === 'listening') {
+      this.preroll.push(copy)
+      if (this.preroll.length > 6) this.preroll.shift()
+      this.loud = speaking ? this.loud + 1 : 0
+      if (this.loud >= 2) {
+        // Keep the moment just before the voice was noticed, or first words are clipped.
+        this.chunks = this.preroll
+        this.preroll = []
+        this.speechMs = ms * 2
+        this.silenceMs = 0
+        this.setPhaseKeeping('hearing')
+      }
+      return
+    }
+
+    this.chunks.push(copy)
+    if (speaking) { this.speechMs += ms; this.silenceMs = 0 } else this.silenceMs += ms
+    const total = this.chunks.length * ms
+    if ((this.silenceMs >= END_SILENCE_MS && this.speechMs >= MIN_SPEECH_MS) || total >= MAX_UTTERANCE_MS) void this.finishUtterance()
+    else if (this.silenceMs >= END_SILENCE_MS * 2) this.setPhase('listening')
+  }
+
+  /** Change phase without clearing what has been recorded. */
+  private setPhaseKeeping(phase: VoicePhase) {
+    this.phase = phase
+    this.callbacks.onPhase(phase)
+  }
+
+  /** Stop waiting for a pause and send what was said so far. */
+  sendNow() {
+    if (this.phase === 'hearing') void this.finishUtterance()
+  }
+
+  private async finishUtterance() {
+    if (this.context === undefined) return
+    const chunks = this.chunks
+    this.setPhaseKeeping('transcribing')
+    this.callbacks.onLevel(0)
+    try {
+      const text = await api.transcribe(await toWav(chunks, this.context.sampleRate))
+      if (this.closed) return
+      if (text.length === 0) return this.setPhase('listening')
+      this.setPhaseKeeping('thinking')
+      this.callbacks.onHeard(text)
+    } catch (failure) {
+      if (this.closed) return
+      this.callbacks.onError(explain(failure))
+      this.setPhase('listening')
+    }
+  }
+
+  /** Read a reply out loud, then listen again. */
+  async speak(text: string) {
+    if (this.closed || this.context === undefined) return
+    this.setPhaseKeeping('speaking')
+    this.speechAbort = new AbortController()
+    const signal = this.speechAbort.signal
+    try {
+      const audio = await api.speech(text, signal)
+      if (signal.aborted || this.closed) return
+      if (audio === undefined) await this.deviceVoice(text, signal)
+      else await this.play(audio.pcm, audio.rate, signal)
+    } catch (failure) {
+      if (!signal.aborted && !this.closed) this.callbacks.onError(explain(failure))
+    }
+    if (this.closed || signal.aborted) return
+    // Let the speaker's tail die away so it is not heard as the person.
+    setTimeout(() => { if (!this.closed && this.phase === 'speaking') this.setPhase('listening') }, 300)
+  }
+
+  private play(pcm: ArrayBuffer, rate: number, signal: AbortSignal) {
+    const context = this.context as AudioContext
+    const ints = new Int16Array(pcm, 0, Math.floor(pcm.byteLength / 2))
+    const buffer = context.createBuffer(1, Math.max(1, ints.length), rate)
+    const channel = buffer.getChannelData(0)
+    for (let i = 0; i < ints.length; i++) channel[i] = ints[i] / 0x8000
+    return new Promise<void>(resolve => {
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(context.destination)
+      source.onended = () => resolve()
+      signal.addEventListener('abort', () => { try { source.stop() } catch {} }, { once: true })
+      source.start()
+    })
+  }
+
+  /** The phone's or browser's own voice, when the computer has none. */
+  private deviceVoice(text: string, signal: AbortSignal) {
+    if (!('speechSynthesis' in window)) return Promise.resolve()
+    return new Promise<void>(resolve => {
+      const utterance = new SpeechSynthesisUtterance(text)
+      utterance.onend = () => resolve()
+      utterance.onerror = () => resolve()
+      signal.addEventListener('abort', () => { speechSynthesis.cancel(); resolve() }, { once: true })
+      speechSynthesis.speak(utterance)
+    })
+  }
+
+  /** Stop talking and listen. Also used when there is nothing to say. */
+  listen() {
+    this.speechAbort?.abort()
+    if (!this.closed) this.setPhase('listening')
+  }
+
+  stop() {
+    this.closed = true
+    this.speechAbort?.abort()
+    for (const node of this.nodes) node.disconnect()
+    for (const track of this.stream?.getTracks() ?? []) track.stop()
+    void this.context?.close().catch(() => {})
+    this.context = undefined
+  }
+}

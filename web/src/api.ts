@@ -172,9 +172,10 @@ export const api = {
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
   updateChannel: (id: string, patch: { name?: string; rules?: string }) => request<{ channel: Channel }>('PATCH', `channels/${id}`, patch),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),
-  send: (kind: ThreadKind, id: string, text: string, requestId: string) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
+  send: (kind: ThreadKind, id: string, text: string, requestId: string, voice = false) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
     text,
     requestId,
+    ...(voice ? { voice: true } : {}),
     timeZone,
   }),
   cancel: (kind: ThreadKind, id: string) => request<{ ok: true }>('POST', `${kind}/${id}/cancel`, {}),
@@ -215,6 +216,18 @@ export const api = {
     const body = await response.json().catch(() => ({})) as { text?: string; error?: string }
     if (!response.ok) throw new ApiError(response.status, body.error ?? `Dictation failed (${response.status})`)
     return body.text ?? ''
+  },
+  /** Spoken audio for a reply, or undefined when the computer has no voice. */
+  speech: async (text: string, signal: AbortSignal) => {
+    const response = await fetch('api/speech', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ text }),
+      signal,
+    })
+    if (response.status !== 200) return undefined
+    return { pcm: await response.arrayBuffer(), rate: Number(response.headers.get('x-sample-rate')) || 24000 }
   },
   computer: () => request<ComputerState>('GET', 'computer'),
   jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),

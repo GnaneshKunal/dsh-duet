@@ -7,6 +7,7 @@ import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
 import { Prose } from '../components/Prose'
 import { useThread, type Item, type Step } from '../thread'
+import { Voice } from './Voice'
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 const dayKey = (time: number) => new Date(time).toDateString()
@@ -22,6 +23,7 @@ interface Props {
 
 export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }: Props) {
   const { thread, send, stop } = useThread(kind, id)
+  const [voice, setVoice] = useState(false)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -94,8 +96,10 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
           disabled={id === undefined}
           onSend={send}
           onStop={stop}
+          onVoice={() => setVoice(true)}
         />
       </div>
+      {voice && <Voice thread={thread} send={send} onClose={() => setVoice(false)} />}
     </>
   )
 }

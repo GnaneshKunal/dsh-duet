@@ -14,6 +14,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createSpeaker } from './src/host/speak.js'
 import { ENTER_PAGE, createRemote } from './src/host/remote.js'
 import { createPush } from './src/host/push.js'
 import { createComputer } from './src/host/computer.js'
@@ -51,6 +52,7 @@ export async function apply(ctx, config = {}) {
     logger,
   })
 
+  const speaker = createSpeaker({ textToSpeech: () => ctx.get('textToSpeech'), logger })
   const MAX_UPLOAD = 25 * 1024 * 1024
   /** Routes whose body is raw bytes rather than JSON. */
   const RAW_ROUTES = new Set(['uploads', 'dictation'])
@@ -255,6 +257,7 @@ export async function apply(ctx, config = {}) {
   const announcedApprovals = new Set()
 
   const MAX_RULES = 4000
+  const VOICE_NOTE = 'The person said this message out loud and will hear your reply read aloud. Answer in one to three short spoken sentences: no lists, no markdown, no code, no links, no file paths. If there is more, say it is on screen.'
 
   /**
    * Put a channel's rules in front of a message when the agent has not seen
@@ -262,16 +265,18 @@ export async function apply(ctx, config = {}) {
    * it was accepted. dsh has no per-session instructions, so the rules live
    * in the conversation: sent once, and again after a change or a compaction.
    */
-  function withRules(channel, text, { always = false } = {}) {
+  function withRules(channel, text, { always = false, note } = {}) {
     const rules = (channel?.rules ?? '').trim()
-    if (channel === undefined || (!always && rules === (channel.rulesSent ?? ''))) return { text, delivered() {} }
-    if (always && rules.length === 0) return { text, delivered() {} }
+    const wrap = body => `${RULES_START}\n${body}\n${RULES_END}\n\n${text}`
+    if (channel === undefined || (!always && rules === (channel.rulesSent ?? '')) || (always && rules.length === 0)) {
+      return { text: note === undefined ? text : wrap(note), delivered() {} }
+    }
     const where = channel.main ? 'the main thread' : `the channel #${channel.name}`
     const body = rules.length > 0
       ? `Standing rules for ${where}, set by the person. Follow them in every reply here until they change. They replace any earlier rules for this place.\n\n${rules}`
       : `The earlier standing rules for ${where} no longer apply.`
     return {
-      text: `${RULES_START}\n${body}\n${RULES_END}\n\n${text}`,
+      text: wrap(note === undefined ? body : `${body}\n\n${note}`),
       delivered() {
         if (always) return
         channel.rulesSent = rules
@@ -424,7 +429,7 @@ export async function apply(ctx, config = {}) {
         const body = await readJson(req)
         const text = typeof body.text === 'string' ? body.text.trim() : ''
         if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
-        const ruled = withRules(kind === 'channels' ? thread : undefined, text)
+        const ruled = withRules(kind === 'channels' ? thread : undefined, text, { note: body.voice === true ? VOICE_NOTE : undefined })
         const receipt = await host.prompt(thread.sessionId, ruled.text, {
           requestId: typeof body.requestId === 'string' && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : undefined,
           mode: body.mode,
@@ -594,6 +599,23 @@ export async function apply(ctx, config = {}) {
       if (wav.length < 44) return sendJson(res, 400, { error: 'the recording is empty' })
       const result = await host.invoke('speech', 'transcribe', { request: { audioBase64: wav.toString('base64') } })
       sendJson(res, 200, { text: typeof result?.text === 'string' ? result.text.trim() : '' })
+    },
+
+    // Voice mode: speak a reply. Raw 16-bit mono PCM; the header gives the rate.
+    'POST speech': async (req, res) => {
+      const body = await readJson(req)
+      if (typeof body.text !== 'string' || body.text.trim().length === 0) return sendJson(res, 400, { error: 'text is required' })
+      const abort = new AbortController()
+      res.on('close', () => { if (!res.writableEnded) abort.abort() })
+      const audio = await speaker.speak(body.text, abort.signal)
+      // 204: nothing to say, or this machine has no voice; the page uses the device's.
+      if (audio === undefined) { res.statusCode = 204; return void res.end() }
+      res.statusCode = 200
+      res.setHeader('content-type', 'application/octet-stream')
+      res.setHeader('content-length', String(audio.pcm.length))
+      res.setHeader('x-sample-rate', String(audio.rate))
+      res.setHeader('cache-control', 'no-store')
+      res.end(audio.pcm)
     },
 
     'GET push': async (_req, res) => {

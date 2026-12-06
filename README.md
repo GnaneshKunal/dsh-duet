@@ -100,7 +100,13 @@ profile; the recogniser is whichever one the profile selects (the dev profile
 uses the local SenseVoice model, so no audio leaves the machine). Without the
 bundle the mic stays disabled.
 
-Not built yet: voice mode (spoken replies).
+Voice mode: the round voice button opens a hands-free conversation. The page
+keeps one microphone stream open, detects the end of a sentence by silence,
+transcribes it through the same speech service, sends it with a hidden note
+asking for a short spoken answer, and plays the reply. Speech comes from dsh's
+`textToSpeech` service when the profile has a working provider; otherwise a
+Mac host speaks with its built-in system voice (`say`), and as a last resort
+the device's own voice is used.
 
 Known: schedules live in the shared dsh home, so a routine created on the
 `duet-dev` host is also visible to the main `web` host. The task and channel

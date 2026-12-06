@@ -10,6 +10,7 @@ interface Props {
   disabled?: boolean
   onSend: (text: string) => void
   onStop: () => void
+  onVoice?: () => void
 }
 
 interface Attachment {
@@ -24,7 +25,7 @@ interface Attachment {
 
 const MAX_BYTES = 25 * 1024 * 1024
 
-export function Composer({ placeholder, running, disabled, onSend, onStop }: Props) {
+export function Composer({ placeholder, running, disabled, onSend, onStop, onVoice }: Props) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
   const area = useRef<HTMLTextAreaElement>(null)
@@ -162,7 +163,13 @@ export function Composer({ placeholder, running, disabled, onSend, onStop }: Pro
         ) : running ? (
           <button className="composer-go" aria-label="Stop" onClick={onStop}><Square size={16} fill="currentColor" /></button>
         ) : (
-          <button className="composer-go" disabled title="Voice mode is not available yet" aria-label="Voice mode">
+          <button
+            className="composer-go"
+            disabled={disabled || onVoice === undefined || !dictation.available}
+            title={dictation.available ? 'Talk with Duet' : 'Voice needs dictation, which is not set up on this computer'}
+            aria-label="Voice mode"
+            onClick={onVoice}
+          >
             <AudioLines size={22} strokeWidth={2} />
           </button>
         )}
