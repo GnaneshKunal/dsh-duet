@@ -217,7 +217,7 @@ export const api = {
     if (!response.ok) throw new ApiError(response.status, body.error ?? `Dictation failed (${response.status})`)
     return body.text ?? ''
   },
-  /** Spoken audio for a reply, or undefined when the computer has no voice. */
+  /** Spoken audio for a piece of a reply; 'nothing' when there is nothing to say; undefined when the computer has no voice. */
   speech: async (text: string, signal: AbortSignal) => {
     const response = await fetch('api/speech', {
       method: 'POST',
@@ -226,6 +226,7 @@ export const api = {
       body: JSON.stringify({ text }),
       signal,
     })
+    if (response.status === 204) return 'nothing' as const
     if (response.status !== 200) return undefined
     return { pcm: await response.arrayBuffer(), rate: Number(response.headers.get('x-sample-rate')) || 24000 }
   },

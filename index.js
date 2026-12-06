@@ -52,7 +52,7 @@ export async function apply(ctx, config = {}) {
     logger,
   })
 
-  const speaker = createSpeaker({ textToSpeech: () => ctx.get('textToSpeech'), logger })
+  const speaker = createSpeaker({ textToSpeech: () => ctx.get('textToSpeech'), voice: config.voice, logger })
   const MAX_UPLOAD = 25 * 1024 * 1024
   /** Routes whose body is raw bytes rather than JSON. */
   const RAW_ROUTES = new Set(['uploads', 'dictation'])
@@ -257,7 +257,7 @@ export async function apply(ctx, config = {}) {
   const announcedApprovals = new Set()
 
   const MAX_RULES = 4000
-  const VOICE_NOTE = 'The person said this message out loud and will hear your reply read aloud. Answer in one to three short spoken sentences: no lists, no markdown, no code, no links, no file paths. If there is more, say it is on screen.'
+  const VOICE_NOTE = 'This is a live voice conversation: the person said this out loud and hears your reply spoken as you write it. Talk the way a person talks: plain, warm, short sentences, contractions. Start with the answer itself, usually one to three sentences. No lists, markdown, code, links or file paths; if there is more detail, say it is on screen. If you need tools first, say a few words such as "One sec, checking" before you use them.'
 
   /**
    * Put a channel's rules in front of a message when the agent has not seen
@@ -608,8 +608,9 @@ export async function apply(ctx, config = {}) {
       const abort = new AbortController()
       res.on('close', () => { if (!res.writableEnded) abort.abort() })
       const audio = await speaker.speak(body.text, abort.signal)
-      // 204: nothing to say, or this machine has no voice; the page uses the device's.
-      if (audio === undefined) { res.statusCode = 204; return void res.end() }
+      if (audio === 'nothing') { res.statusCode = 204; return void res.end() }
+      // No voice on this machine; the page uses the device's own.
+      if (audio === undefined) return sendJson(res, 501, { error: 'this computer has no voice' })
       res.statusCode = 200
       res.setHeader('content-type', 'application/octet-stream')
       res.setHeader('content-length', String(audio.pcm.length))

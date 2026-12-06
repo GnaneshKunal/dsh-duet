@@ -90,16 +90,16 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
       </div>
 
       <div className="dock">
+        {voice && <Voice thread={thread} send={send} stop={stop} onClose={() => setVoice(false)} />}
         <Composer
           placeholder={placeholder}
           running={thread.running}
           disabled={id === undefined}
           onSend={send}
           onStop={stop}
-          onVoice={() => setVoice(true)}
+          onVoice={() => setVoice(on => !on)}
         />
       </div>
-      {voice && <Voice thread={thread} send={send} onClose={() => setVoice(false)} />}
     </>
   )
 }

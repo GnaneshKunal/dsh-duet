@@ -39,11 +39,11 @@ export function speakable(text, max = 1500) {
 }
 
 /** Speak with macOS `say`. Resolves to 16-bit mono PCM at 24 kHz. */
-function systemVoice(text, signal) {
+function systemVoice(text, voice, signal) {
   const file = join(tmpdir(), `duet-say-${randomUUID()}.wav`)
   return new Promise((resolve, reject) => {
     // The text goes in on stdin, so it can never be read as an option.
-    const child = spawn('/usr/bin/say', ['-o', file, `--data-format=LEI16@${RATE}`], { stdio: ['pipe', 'ignore', 'ignore'], signal })
+    const child = spawn('/usr/bin/say', [...(voice === undefined ? [] : ['-v', voice]), '-o', file, `--data-format=LEI16@${RATE}`], { stdio: ['pipe', 'ignore', 'ignore'], signal })
     child.on('error', reject)
     child.on('close', code => (code === 0 ? resolve() : reject(new Error(`say exited with ${code}`))))
     child.stdin.end(text)
@@ -60,8 +60,9 @@ function systemVoice(text, signal) {
   }).finally(() => rm(file, { force: true }))
 }
 
-export function createSpeaker({ textToSpeech, logger }) {
+export function createSpeaker({ textToSpeech, voice = 'Samantha', logger }) {
   let providerDownUntil = 0
+  let systemVoiceName = voice
 
   async function viaProvider(text, signal) {
     const tts = textToSpeech()
@@ -81,14 +82,21 @@ export function createSpeaker({ textToSpeech, logger }) {
     }
   }
 
-  /** Returns `{ pcm, rate, source }`, or undefined when this machine cannot speak. */
+  /** Returns `{ pcm, rate, source }`; `'nothing'` when there is nothing to say; undefined when this machine cannot speak. */
   async function speak(raw, signal) {
     const text = speakable(raw)
-    if (text.length === 0) return undefined
+    if (!/[\p{L}\p{N}]/u.test(text)) return 'nothing'
     const fromProvider = await viaProvider(text, signal)
     if (fromProvider !== undefined) return fromProvider
     if (process.platform !== 'darwin') return undefined
-    return { pcm: await systemVoice(text, signal), rate: RATE, source: 'system' }
+    try {
+      return { pcm: await systemVoice(text, systemVoiceName, signal), rate: RATE, source: 'system' }
+    } catch (error) {
+      if (signal.aborted || systemVoiceName === undefined) throw error
+      // The chosen voice is not installed on this Mac; use its default from now on.
+      systemVoiceName = undefined
+      return { pcm: await systemVoice(text, undefined, signal), rate: RATE, source: 'system' }
+    }
   }
 
   return { speak }

@@ -21,15 +21,19 @@ export type VoicePhase =
 interface Callbacks {
   onPhase: (phase: VoicePhase) => void
   onLevel: (level: number) => void
+  /** The person started talking over the reply. */
+  onInterrupt: () => void
   /** The person said something; send it. */
   onHeard: (text: string) => void
   onError: (message: string) => void
 }
 
 /** Quiet this long after speech means the sentence is over. */
-const END_SILENCE_MS = 1000
+const END_SILENCE_MS = 700
 const MIN_SPEECH_MS = 300
 const MAX_UTTERANCE_MS = 60_000
+/** Talking over the reply for this long stops it. */
+const BARGE_MS = 350
 
 export class VoiceSession {
   private context?: AudioContext
@@ -43,6 +47,10 @@ export class VoiceSession {
   private speechMs = 0
   private silenceMs = 0
   private speechAbort?: AbortController
+  private queue: Promise<void> = Promise.resolve()
+  private waiting = 0
+  private replyOpen = false
+  private bargeMs = 0
   private closed = false
 
   constructor(private readonly callbacks: Callbacks) {}
@@ -75,17 +83,34 @@ export class VoiceSession {
   }
 
   private hear(samples: Float32Array) {
-    if (this.context === undefined || (this.phase !== 'listening' && this.phase !== 'hearing')) return
+    if (this.context === undefined || this.phase === 'transcribing' || this.phase === 'thinking') return
     let sum = 0
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
     const rms = Math.sqrt(sum / samples.length)
     const ms = samples.length / this.context.sampleRate * 1000
-    this.callbacks.onLevel(Math.min(1, rms * 7))
+    if (this.phase !== 'speaking') this.callbacks.onLevel(Math.min(1, rms * 7))
 
     // The room's own noise: follows quiet moments quickly and loud ones slowly.
     this.floor = rms < this.floor ? rms * 0.3 + this.floor * 0.7 : this.floor * 1.002
     const speaking = rms > Math.max(0.012, this.floor * 3.5)
     const copy = new Float32Array(samples)
+
+    if (this.phase === 'speaking') {
+      // Only a clear, sustained voice counts, so the reply's own echo does not stop it.
+      this.preroll.push(copy)
+      if (this.preroll.length > 12) this.preroll.shift()
+      const loud = rms > Math.max(0.04, this.floor * 6)
+      this.bargeMs = loud ? this.bargeMs + ms : Math.max(0, this.bargeMs - ms)
+      if (this.bargeMs < BARGE_MS) return
+      this.silence()
+      this.chunks = this.preroll
+      this.preroll = []
+      this.speechMs = this.bargeMs
+      this.silenceMs = 0
+      this.setPhaseKeeping('hearing')
+      this.callbacks.onInterrupt()
+      return
+    }
 
     if (this.phase === 'listening') {
       this.preroll.push(copy)
@@ -138,23 +163,49 @@ export class VoiceSession {
     }
   }
 
-  /** Read a reply out loud, then listen again. */
-  async speak(text: string) {
+  /**
+   * Say one piece of the reply. Pieces are fetched at once and played in the
+   * order given, so speech starts while the rest is still being written.
+   */
+  say(text: string) {
     if (this.closed || this.context === undefined) return
-    this.setPhaseKeeping('speaking')
-    this.speechAbort = new AbortController()
+    if (this.speechAbort === undefined || this.speechAbort.signal.aborted) this.speechAbort = new AbortController()
     const signal = this.speechAbort.signal
-    try {
-      const audio = await api.speech(text, signal)
-      if (signal.aborted || this.closed) return
+    this.replyOpen = true
+    this.waiting++
+    const fetched = api.speech(text, signal).catch(() => undefined)
+    this.queue = this.queue.then(async () => {
+      const audio = await fetched
+      if (signal.aborted || this.closed || audio === 'nothing') return
+      if (this.phase !== 'speaking') { this.preroll = []; this.bargeMs = 0; this.setPhaseKeeping('speaking') }
       if (audio === undefined) await this.deviceVoice(text, signal)
       else await this.play(audio.pcm, audio.rate, signal)
-    } catch (failure) {
-      if (!signal.aborted && !this.closed) this.callbacks.onError(explain(failure))
-    }
-    if (this.closed || signal.aborted) return
+    }).catch(() => {}).then(() => {
+      if (signal.aborted) return
+      this.waiting--
+      this.settle(signal)
+    })
+  }
+
+  /** The reply is complete; listen again once everything queued has been said. */
+  endReply() {
+    this.replyOpen = false
+    this.settle(this.speechAbort?.signal)
+  }
+
+  private settle(signal?: AbortSignal) {
+    if (this.replyOpen || this.waiting > 0 || this.closed) return
     // Let the speaker's tail die away so it is not heard as the person.
-    setTimeout(() => { if (!this.closed && this.phase === 'speaking') this.setPhase('listening') }, 300)
+    setTimeout(() => {
+      if (this.closed || signal?.aborted || this.replyOpen || this.waiting > 0) return
+      if (this.phase === 'speaking' || this.phase === 'thinking') this.setPhase('listening')
+    }, 250)
+  }
+
+  private silence() {
+    this.speechAbort?.abort()
+    this.waiting = 0
+    this.replyOpen = false
   }
 
   private play(pcm: ArrayBuffer, rate: number, signal: AbortSignal) {
@@ -187,7 +238,7 @@ export class VoiceSession {
 
   /** Stop talking and listen. Also used when there is nothing to say. */
   listen() {
-    this.speechAbort?.abort()
+    this.silence()
     if (!this.closed) this.setPhase('listening')
   }
 
