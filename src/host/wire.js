@@ -8,6 +8,9 @@
 
 const MAX_LABEL = 140
 
+/** First line of a note the plugin sends into a channel on the person's behalf; never shown as a message. */
+export const TASK_UPDATE = '[Duet task update]'
+
 function parseArgs(raw) {
   if (raw !== null && typeof raw === 'object') return raw
   if (typeof raw !== 'string') return {}
@@ -32,6 +35,8 @@ export function toolLabel(name, rawArgs) {
     case 'bash':
     case 'shell':
       return clip(pick('command', 'cmd') ?? name)
+    case 'start_task':
+      return `Start task: ${pick('title') ?? ''}`.trim()
     case 'skill':
       return `Skill: ${pick('name') ?? ''}`.trim()
     default: {
@@ -55,7 +60,7 @@ function compactEvent(event) {
       // Only what the person typed; injected context shares this event type.
       if (data?.source?.kind !== 'user') return undefined
       const text = textOf(data.content)
-      if (text.length === 0) return undefined
+      if (text.length === 0 || text.startsWith(TASK_UPDATE)) return undefined
       return { ...base, id: data.id, rpcId: data.source.rpcId, text }
     }
     case 'assistant/message': {

@@ -347,3 +347,9 @@ h1, h2, p { margin: 0; }
 .routine { display: flex; gap: 14px; align-items: flex-start; padding: 12px 8px; }
 .routine-actions { display: flex; flex: none; }
 .empty.compact { margin: 0 auto; padding: 20px 12px; }
+
+/* ---------- live channel status ---------- */
+
+.channel-busy { flex: none; display: inline-flex; color: var(--blue, #2f6fde); }
+.channel-unread { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--blue, #2f6fde); }
+.channel:has(.channel-unread) .channel-name { font-weight: 600; }

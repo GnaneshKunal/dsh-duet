@@ -8,6 +8,8 @@ interface Props {
   tasks: Task[]
   channels: Channel[]
   approvals: Approval[]
+  /** Changes when routines may have changed on the host. */
+  rev: number
   /** Channel new tasks are filed under. */
   channelId?: string
   openId?: string
@@ -40,7 +42,7 @@ function StatusIcon({ status }: { status: Shown }) {
   return <span className="task-icon done"><Check size={22} strokeWidth={2.2} /></span>
 }
 
-export function Tasks({ tasks, channels, approvals, channelId, openId, onOpen }: Props) {
+export function Tasks({ tasks, channels, approvals, rev, channelId, openId, onOpen }: Props) {
   const [scope, setScope] = useState<'today' | 'all'>('today')
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -125,7 +127,7 @@ export function Tasks({ tasks, channels, approvals, channelId, openId, onOpen }:
             </ul>
           )}
 
-          <Routines channels={channels} />
+          <Routines channels={channels} rev={rev} />
         </div>
       </div>
 
@@ -213,7 +215,7 @@ function TaskPage({ task, status, channel, approvals, onBack }: {
 const nextFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /** Schedules the agent set up through dsh's scheduler, for example a morning brief. */
-function Routines({ channels }: { channels: Channel[] }) {
+function Routines({ channels, rev }: { channels: Channel[]; rev: number }) {
   const [routines, setRoutines] = useState<Routine[]>([])
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState<string>()
@@ -225,7 +227,7 @@ function Routines({ channels }: { channels: Channel[] }) {
     // Next-run times move on their own, so refresh while the tab is open.
     const timer = setInterval(load, 30_000)
     return () => { live = false; clearInterval(timer) }
-  }, [])
+  }, [rev])
 
   async function act(routine: Routine, action: 'pause' | 'resume' | 'run' | 'delete') {
     if (action === 'delete' && !window.confirm(`Delete the routine "${routine.title}"?`)) return

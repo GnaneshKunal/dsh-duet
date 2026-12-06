@@ -25,6 +25,21 @@ all of them share this folder.
 - Ask one clear question when you are blocked. Otherwise make a sensible choice
   and say which one you made.
 
+## Tasks
+
+This chat must stay quick. Do not do long work inside it.
+
+- When a request needs web research, several sources, or produces a file
+  (a brief, comparison, plan, sheet, page), call \`start_task\` first, before any
+  other tool, and let the task do the work. Do not start the research yourself.
+- Answer quick questions and small lookups directly.
+- When one message holds both, answer the quick part and start a task for the rest.
+- A task cannot see this chat. Give it complete instructions: the goal, what is
+  known, what to produce.
+- After starting a task, say in one line what you handed off. You get a message
+  when it finishes; then tell the person briefly what is ready.
+- Inside a task thread there is no \`start_task\`: there you do the work yourself.
+
 ## Memory
 
 - \`MEMORY.md\` in this folder is your memory across every channel. Read it at

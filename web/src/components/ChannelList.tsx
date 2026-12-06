@@ -1,19 +1,21 @@
 import { useState, type FormEvent } from 'react'
 import { Hash, Plus, Trash2 } from 'lucide-react'
 import type { Channel } from '../api'
-import { Mark } from './Glyphs'
+import { Dots, Mark } from './Glyphs'
 
 interface Props {
   channels: Channel[]
   activeId?: string
   /** Channels with something waiting on the person. */
   waiting: Set<string | undefined>
+  /** Channels with a reply the person has not seen. */
+  unread: Set<string>
   onOpen: (id: string) => void
   onCreate: (name: string) => Promise<void>
   onRemove: (channel: Channel) => Promise<void>
 }
 
-export function ChannelList({ channels, activeId, waiting, onOpen, onCreate, onRemove }: Props) {
+export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCreate, onRemove }: Props) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -56,7 +58,7 @@ export function ChannelList({ channels, activeId, waiting, onOpen, onCreate, onR
         <button className="channel" aria-current={activeId === main.id ? 'page' : undefined} onClick={() => onOpen(main.id)}>
           <span className="channel-icon"><Mark size={18} /></span>
           <span className="channel-name">{main.name}</span>
-          {waiting.has(main.id) && <span className="needs">Needs you</span>}
+          <Status channel={main} waiting={waiting} unread={unread} />
         </button>
       )}
 
@@ -70,7 +72,7 @@ export function ChannelList({ channels, activeId, waiting, onOpen, onCreate, onR
           <button className="channel" aria-current={activeId === channel.id ? 'page' : undefined} onClick={() => onOpen(channel.id)}>
             <span className="channel-icon"><Hash size={17} strokeWidth={1.8} /></span>
             <span className="channel-name">{channel.name}</span>
-            {waiting.has(channel.id) && <span className="needs">Needs you</span>}
+            <Status channel={channel} waiting={waiting} unread={unread} />
           </button>
           <button className="icon-button channel-remove" aria-label={`Remove ${channel.name}`} onClick={() => void remove(channel)}>
             <Trash2 size={15} />
@@ -107,4 +109,12 @@ export function ChannelList({ channels, activeId, waiting, onOpen, onCreate, onR
       {error !== undefined && <p className="channels-error" role="alert">{error}</p>}
     </div>
   )
+}
+
+/** What is going on in a channel: waiting on the person, working, or a new reply. */
+function Status({ channel, waiting, unread }: { channel: Channel; waiting: Set<string | undefined>; unread: Set<string> }) {
+  if (waiting.has(channel.id)) return <span className="needs">Needs you</span>
+  if (channel.running) return <span className="channel-busy" aria-label="Working"><Dots /></span>
+  if (unread.has(channel.id)) return <span className="channel-unread" aria-label="New reply" />
+  return null
 }

@@ -19,10 +19,11 @@ import { createMade } from './src/host/made.js'
 import { openSse, readJson, sendJson, serveStatic } from './src/host/http.js'
 import { seedWorkspace } from './src/host/seed.js'
 import { Store, dshHome } from './src/host/store.js'
-import { clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
+import { registerTaskTool } from './src/host/tasktool.js'
+import { TASK_UPDATE, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
-export const inject = ['webServer', 'typertGateway', 'connection']
+export const inject = ['webServer', 'typertGateway', 'connection', 'tools', 'agents']
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const MAIN_CHANNEL = 'Everything'
@@ -70,6 +71,38 @@ export async function apply(ctx, config = {}) {
     if (store.patchTask(id, patch) !== undefined) hub.broadcast('tasks', taskList())
   }
 
+  /** Channels whose agent is in a turn right now; not worth persisting. */
+  const runningChannels = new Set()
+  const publicChannel = c => ({
+    id: c.id, name: c.name, main: c.main === true, createdAt: c.createdAt,
+    running: runningChannels.has(c.id), lastAt: c.lastAt ?? 0,
+  })
+  const channelList = () => store.channels.map(publicChannel)
+  const pushChannels = () => hub.broadcast('channels', channelList())
+  /** Tell open pages that files or routines may have changed; they refetch what they show. */
+  const pushRev = () => hub.broadcast('rev', Date.now())
+
+  // Every open page follows channel activity, so the list shows what is
+  // working and what has a new reply without a reload.
+  ctx.on('session/event', (session, event) => {
+    const channel = store.channels.find(c => c.sessionId === session?.id)
+    if (channel === undefined) return
+    switch (event?.type) {
+      case 'turn/start':
+        runningChannels.add(channel.id)
+        return pushChannels()
+      case 'assistant/message':
+        if (textOf(event.data?.message?.content).length === 0) return
+        channel.lastAt = Date.now()
+        void store.save()
+        return pushChannels()
+      case 'turn/end':
+        runningChannels.delete(channel.id)
+        pushChannels()
+        return pushRev()
+    }
+  })
+
   // A task's status follows its session, whether or not a page is open.
   // Only the person moves a task to `done`.
   ctx.on('session/event', (session, event) => {
@@ -82,11 +115,59 @@ export async function apply(ctx, config = {}) {
         return patchTask(task.id, { note: toolLabel(event.data.name, event.data.arguments) })
       case 'assistant/message': {
         const text = textOf(event.data?.message?.content)
-        return text.length === 0 ? undefined : patchTask(task.id, { note: clip(plain(text), 160) })
+        if (text.length === 0) return
+        lastReply.set(task.id, text)
+        return patchTask(task.id, { note: clip(plain(text), 160) })
       }
       case 'turn/end':
-        return patchTask(task.id, { status: task.status === 'done' ? 'done' : 'review' })
+        patchTask(task.id, { status: task.status === 'done' ? 'done' : 'review' })
+        pushRev()
+        if (event.data?.reason?.kind === 'completed') void reportBack(task)
     }
+  })
+
+  /** Latest reply text per running task, kept only until it is reported. */
+  const lastReply = new Map()
+
+  /**
+   * Tell the channel a task finished, once per task. The note is hidden from
+   * the page; the channel agent turns it into its own short message.
+   */
+  async function reportBack(task) {
+    if (task.reported === true) return
+    const channel = store.channel(task.channelId)
+    const result = lastReply.get(task.id)
+    lastReply.delete(task.id)
+    store.patchTask(task.id, { reported: true })
+    if (channel === undefined) return
+    const note = [
+      TASK_UPDATE,
+      `The task "${task.title}" has finished and is waiting for review in the Tasks tab.`,
+      result === undefined ? '' : `Its final message was:\n\n${result.slice(0, 3000)}`,
+      'Tell the person in one or two short lines what is ready and where. Do not repeat the whole result and do not start more work.',
+    ].filter(Boolean).join('\n\n')
+    await host.prompt(channel.sessionId, note).catch(error => {
+      logger.warn(`duet: could not report task ${task.id} to its channel (${host.failure(error).message})`)
+    })
+  }
+
+  /** Create a task with its own session and hand it the work. */
+  async function startTask({ title, text, channelId, fromSessionId, clientTimeZone }) {
+    const channel = store.channel(channelId)
+      ?? store.channels.find(c => c.sessionId === fromSessionId)
+      ?? await ensureMain()
+    const sessionId = await host.createSession(`Duet task · ${title}`)
+    const task = await store.addTask({ title, sessionId, channelId: channel.id })
+    hub.broadcast('tasks', taskList())
+    await host.prompt(sessionId, text, { clientTimeZone })
+    return publicTask(task)
+  }
+
+  const isChannelSession = sessionId => store.channels.some(c => c.sessionId === sessionId)
+  const taskTool = await registerTaskTool(ctx, { isChannelSession, startTask }).catch(error => {
+    // Chat still works without it; tasks can be added from the Tasks tab.
+    logger.warn(`duet: start_task tool unavailable (${error instanceof Error ? error.message : String(error)})`)
+    return { refresh() {} }
   })
 
   /** dsh's schedule catalog, narrowed to live schedules that deliver into a Duet thread. */
@@ -141,12 +222,14 @@ export async function apply(ctx, config = {}) {
     if (existing !== undefined) return Promise.resolve(existing)
     mainPromise ??= (async () => {
       const sessionId = await host.createSession('Duet')
-      return store.addChannel({ name: MAIN_CHANNEL, sessionId, main: true })
+      const channel = await store.addChannel({ name: MAIN_CHANNEL, sessionId, main: true })
+      taskTool.refresh(sessionId)
+      pushChannels()
+      return channel
     })().finally(() => { mainPromise = undefined })
     return mainPromise
   }
 
-  const publicChannel = c => ({ id: c.id, name: c.name, main: c.main === true, createdAt: c.createdAt })
 
   /** Message, stream, cancel and state routes for anything backed by a session. */
   function threadRoutes(kind, find) {
@@ -197,7 +280,7 @@ export async function apply(ctx, config = {}) {
     'GET bootstrap': async (_req, res) => {
       await ensureMain()
       sendJson(res, 200, {
-        channels: store.channels.map(publicChannel),
+        channels: channelList(),
         machine: { hostname: hostname(), platform: process.platform, user: userInfo().username },
       })
     },
@@ -208,6 +291,8 @@ export async function apply(ctx, config = {}) {
       if (channelName.length === 0) return sendJson(res, 400, { error: 'name is required' })
       const sessionId = await host.createSession(`Duet · ${channelName}`)
       const channel = await store.addChannel({ name: channelName, sessionId })
+      taskTool.refresh(sessionId)
+      pushChannels()
       sendJson(res, 201, { channel: publicChannel(channel) })
     },
 
@@ -217,6 +302,7 @@ export async function apply(ctx, config = {}) {
       if (channelName.length === 0) return sendJson(res, 400, { error: 'name is required' })
       const channel = await store.updateChannel(id, { name: channelName })
       if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
+      pushChannels()
       sendJson(res, 200, { channel: publicChannel(channel) })
     },
 
@@ -226,6 +312,8 @@ export async function apply(ctx, config = {}) {
       if (channel.main) return sendJson(res, 400, { error: 'the main thread cannot be removed' })
       // The session itself is kept; it stays reachable from the stock UI.
       await store.removeChannel(id)
+      runningChannels.delete(id)
+      pushChannels()
       sendJson(res, 200, { ok: true })
     },
 
@@ -241,13 +329,13 @@ export async function apply(ctx, config = {}) {
       const body = await readJson(req)
       const text = typeof body.text === 'string' ? body.text.trim() : ''
       if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
-      const channel = store.channel(body.channelId) ?? await ensureMain()
-      const title = clip(text, 90)
-      const sessionId = await host.createSession(`Duet task · ${title}`)
-      const task = await store.addTask({ title, sessionId, channelId: channel.id })
-      hub.broadcast('tasks', taskList())
-      await host.prompt(sessionId, text, { clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined })
-      sendJson(res, 201, { task: publicTask(task) })
+      const task = await startTask({
+        title: clip(text, 90),
+        text,
+        channelId: body.channelId,
+        clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+      })
+      sendJson(res, 201, { task })
     },
 
     'POST tasks/:id/status': async (req, res, [id]) => {
@@ -287,6 +375,7 @@ export async function apply(ctx, config = {}) {
         default:
           return sendJson(res, 400, { error: 'action must be pause, resume, run or delete' })
       }
+      pushRev()
       sendJson(res, 200, { routines: await routineList() })
     },
 
@@ -303,7 +392,8 @@ export async function apply(ctx, config = {}) {
 
     'GET stream': async (req, res) => {
       const sse = openSse(req, res)
-      hub.add(sse, [['approvals', approvals.list()], ['tasks', taskList()]])
+      // Sent again on every reconnect, so a page that slept catches up by itself.
+      hub.add(sse, [['channels', channelList()], ['approvals', approvals.list()], ['tasks', taskList()], ['rev', Date.now()]])
       await new Promise(resolve => sse.signal.addEventListener('abort', resolve, { once: true }))
     },
 

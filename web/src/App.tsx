@@ -17,6 +17,7 @@ const TABS = [
 ] as const
 
 const LAST_CHANNEL = 'duet:last-channel'
+const SEEN = 'duet:seen'
 
 export function App() {
   const [boot, setBoot] = useState<Bootstrap>()
@@ -28,18 +29,27 @@ export function App() {
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskId, setTaskId] = useState<string>()
+  const [channels, setChannels] = useState<Channel[]>([])
+  /** Bumped when files or routines may have changed on the host. */
+  const [rev, setRev] = useState(0)
+  const [seen, setSeen] = useState<Record<string, number>>(() => {
+    try { return JSON.parse(localStorage.getItem(SEEN) ?? '{}') as Record<string, number> } catch { return {} }
+  })
 
   // App-level updates: what is waiting on the person, across every channel.
   useEffect(() => {
     const source = new EventSource(api.streamUrl)
     source.addEventListener('approvals', event => setApprovals(JSON.parse((event as MessageEvent<string>).data) as Approval[]))
     source.addEventListener('tasks', event => setTasks(JSON.parse((event as MessageEvent<string>).data) as Task[]))
+    source.addEventListener('channels', event => setChannels(JSON.parse((event as MessageEvent<string>).data) as Channel[]))
+    source.addEventListener('rev', event => setRev(Number((event as MessageEvent<string>).data)))
     return () => source.close()
   }, [])
 
   useEffect(() => {
     api.bootstrap().then(value => {
       setBoot(value)
+      setChannels(current => (current.length === 0 ? value.channels : current))
       const remembered = localStorage.getItem(LAST_CHANNEL)
       const initial = value.channels.find(c => c.id === remembered) ?? value.channels.find(c => c.main) ?? value.channels[0]
       setChannelId(initial?.id)
@@ -51,7 +61,24 @@ export function App() {
     })
   }, [])
 
-  const channel = useMemo(() => boot?.channels.find(c => c.id === channelId), [boot, channelId])
+  const channel = useMemo(() => channels.find(c => c.id === channelId), [channels, channelId])
+
+  // The open channel was removed somewhere else: fall back to the main thread.
+  useEffect(() => {
+    if (channels.length > 0 && channelId !== undefined && channel === undefined) setChannelId(channels.find(c => c.main)?.id)
+  }, [channels, channelId, channel])
+
+  // A reply counts as read while its channel is the one on screen.
+  const watching = tab === 'chat' ? channel : undefined
+  useEffect(() => {
+    if (watching === undefined || document.hidden) return
+    setSeen(current => {
+      if ((current[watching.id] ?? 0) >= watching.lastAt) return current
+      const next = { ...current, [watching.id]: watching.lastAt }
+      localStorage.setItem(SEEN, JSON.stringify(next))
+      return next
+    })
+  }, [watching?.id, watching?.lastAt])
 
   const openChannel = useCallback((id: string) => {
     setChannelId(id)
@@ -62,15 +89,14 @@ export function App() {
 
   const createChannel = useCallback(async (name: string) => {
     const { channel: created } = await api.createChannel(name)
-    setBoot(current => (current === undefined ? current : { ...current, channels: [...current.channels, created] }))
+    setChannels(current => (current.some(c => c.id === created.id) ? current : [...current, created]))
     openChannel(created.id)
   }, [openChannel])
 
   const removeChannel = useCallback(async (target: Channel) => {
     await api.removeChannel(target.id)
-    setBoot(current => (current === undefined ? current : { ...current, channels: current.channels.filter(c => c.id !== target.id) }))
-    setChannelId(current => (current === target.id ? boot?.channels.find(c => c.main)?.id : current))
-  }, [boot])
+    setChannels(current => current.filter(c => c.id !== target.id))
+  }, [])
 
   if (failure !== undefined) return <SignedOut failure={failure} />
   if (boot === undefined) return <div className="splash"><Mark size={44} /></div>
@@ -78,9 +104,11 @@ export function App() {
   // Tasks that are waiting on the person: an approval, or finished work to review.
   const attention = tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
-  const channels = (
+  const unread = new Set(channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).map(c => c.id))
+  const channelList = (
     <ChannelList
-      channels={boot.channels}
+      channels={channels}
+      unread={unread}
       activeId={channelId}
       waiting={new Set(approvals.filter(a => a.taskId === undefined).map(a => a.channelId))}
       onOpen={openChannel}
@@ -91,11 +119,11 @@ export function App() {
 
   return (
     <div className="app">
-      <aside className="sidebar">{channels}</aside>
+      <aside className="sidebar">{channelList}</aside>
 
       {drawer && (
         <div className="scrim" onClick={() => setDrawer(false)}>
-          <aside className="drawer" onClick={event => event.stopPropagation()}>{channels}</aside>
+          <aside className="drawer" onClick={event => event.stopPropagation()}>{channelList}</aside>
         </div>
       )}
 
@@ -103,11 +131,11 @@ export function App() {
         <header className="topbar">
           <button className="round menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
             <MenuGlyph />
-            {approvals.some(a => a.taskId === undefined && a.channelId !== channelId) && <span className="badge" aria-label="Something needs you" />}
+            {(unread.size > 0 || approvals.some(a => a.taskId === undefined && a.channelId !== channelId)) && <span className="badge" aria-label="Something new" />}
           </button>
           <div className="topbar-center">
             <button className="round orb" aria-label="Main thread" onClick={() => {
-              const main = boot.channels.find(c => c.main)
+              const main = channels.find(c => c.main)
               if (main !== undefined) openChannel(main.id)
             }}>
               <Mark size={34} />
@@ -145,14 +173,15 @@ export function App() {
         {tab === 'tasks' && (
           <Tasks
             tasks={tasks}
-            channels={boot.channels}
+            channels={channels}
+            rev={rev}
             approvals={approvals}
             channelId={channelId}
             openId={taskId}
             onOpen={setTaskId}
           />
         )}
-        {tab === 'make' && <Make refreshKey={tasks.reduce((sum, t) => sum + t.updatedAt, 0)} />}
+        {tab === 'make' && <Make refreshKey={rev} />}
         {tab === 'computer' && <Computer machine={boot.machine} />}
 
         <nav className="tabbar" aria-label="Sections">

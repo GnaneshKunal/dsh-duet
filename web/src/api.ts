@@ -5,6 +5,10 @@ export interface Channel {
   name: string
   main: boolean
   createdAt: number
+  /** The agent is in a turn right now. */
+  running: boolean
+  /** Time of the latest reply, 0 when there is none. */
+  lastAt: number
 }
 
 export interface Machine {
