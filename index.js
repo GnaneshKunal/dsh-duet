@@ -12,6 +12,7 @@
 import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createComputer } from './src/host/computer.js'
 import { createApprovals } from './src/host/approvals.js'
 import { createHostApi } from './src/host/hostapi.js'
 import { createHub } from './src/host/hub.js'
@@ -48,6 +49,7 @@ export async function apply(ctx, config = {}) {
 
   const hub = createHub()
   const made = createMade(join(workspacePath, 'made'))
+  const files = createMade(workspacePath)
 
   /** Which Duet thing owns a session, if any. */
   const ownerOf = sessionId => {
@@ -81,6 +83,37 @@ export async function apply(ctx, config = {}) {
   const pushChannels = () => hub.broadcast('channels', channelList())
   /** Tell open pages that files or routines may have changed; they refetch what they show. */
   const pushRev = () => hub.broadcast('rev', Date.now())
+
+  /** Session id → what its agent is doing right now, while a turn runs. */
+  const activeSteps = new Map()
+  ctx.on('session/event', (session, event) => {
+    if (ownerOf(session?.id) === undefined) return
+    switch (event?.type) {
+      case 'turn/start':
+        return void activeSteps.set(session.id, { label: 'Thinking', since: Date.now() })
+      case 'tool/call': {
+        const current = activeSteps.get(session.id)
+        return void activeSteps.set(session.id, { label: toolLabel(event.data.name, event.data.arguments), since: current?.since ?? Date.now() })
+      }
+      case 'turn/end':
+        return void activeSteps.delete(session.id)
+    }
+  })
+
+  /** Name the Duet thread behind a session, for the Computer tab. */
+  const describeOwner = sessionId => {
+    const owner = ownerOf(sessionId)
+    if (owner === undefined) return undefined
+    const channel = store.channel(owner.channelId)
+    if (owner.taskId !== undefined) return { kind: 'task', id: owner.taskId, title: store.task(owner.taskId)?.title ?? 'Task' }
+    return { kind: 'channel', id: owner.channelId, title: channel?.main ? MAIN_CHANNEL : `#${channel?.name ?? ''}` }
+  }
+  const computer = createComputer({
+    jobs: ctx.get('jobs'),
+    workspacePath,
+    describeOwner,
+    sessionIds: () => [...store.channels, ...store.tasks].map(thread => thread.sessionId),
+  })
 
   // Every open page follows channel activity, so the list shows what is
   // working and what has a new reply without a reload.
@@ -388,6 +421,34 @@ export async function apply(ctx, config = {}) {
       }
       pushRev()
       sendJson(res, 200, { routines: await routineList() })
+    },
+
+    'GET computer': async (_req, res) => {
+      sendJson(res, 200, {
+        machine: await computer.machine(),
+        active: [...activeSteps].map(([sessionId, step]) => ({ ...step, owner: describeOwner(sessionId) })).filter(a => a.owner !== undefined),
+        jobs: computer.jobList(),
+        files: (await files.list()).filter(file => !file.path.startsWith('made/')).slice(0, 40),
+      })
+    },
+
+    'GET jobs/:id/output': async (_req, res, [id]) => {
+      const result = computer.output(id)
+      if (result === undefined) return sendJson(res, 404, { error: 'no such job' })
+      sendJson(res, 200, result)
+    },
+
+    'POST jobs/:id/stop': async (_req, res, [id]) => {
+      const result = computer.stop(id)
+      if (result === undefined) return sendJson(res, 404, { error: 'no such job' })
+      sendJson(res, 200, { result })
+    },
+
+    'GET files/file': async (req, res) => {
+      const params = new URL(req.url, 'http://x').searchParams
+      if (!await files.send(res, params.get('path'), { download: params.get('download') === '1' })) {
+        sendJson(res, 404, { error: 'no such file' })
+      }
     },
 
     'GET made': async (_req, res) => {

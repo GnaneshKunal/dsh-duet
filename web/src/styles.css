@@ -353,3 +353,33 @@ h1, h2, p { margin: 0; }
 .channel-busy { flex: none; display: inline-flex; color: var(--blue, #2f6fde); }
 .channel-unread { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--blue, #2f6fde); }
 .channel:has(.channel-unread) .channel-name { font-weight: 600; }
+
+/* ---------- computer ---------- */
+
+.machine-text { flex: 1; min-width: 0; }
+.live[data-state='busy'] { color: var(--blue); }
+.live[data-state='off'] { color: var(--soft); }
+.facts { display: flex; gap: 10px; margin: 12px 0 0; }
+.facts > div { flex: 1; min-width: 0; padding: 12px 14px; border-radius: 18px; background: var(--bubble); }
+.facts dt { color: var(--soft); font-size: 13px; }
+.facts dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; white-space: nowrap; }
+.facts small { color: var(--soft); font-size: 13px; font-weight: 400; }
+.block { margin-top: 28px; }
+.block h2 { margin: 0 8px 6px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+.block .page-note { margin: 4px 8px 0; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.task-sub.mono { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jobs, .files { list-style: none; margin: 0; padding: 0; }
+.job { padding: 4px 0; }
+.job-head { display: flex; align-items: center; gap: 4px; }
+.job-toggle { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 14px; }
+.job-toggle .chevron { flex: none; margin-top: 3px; transition: transform 0.15s; }
+.job-toggle[aria-expanded='true'] .chevron { transform: rotate(90deg); }
+.job-toggle > svg { flex: none; margin-top: 1px; color: var(--soft); }
+.job-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.job-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-output { margin: 2px 8px 8px; padding: 12px 14px; max-height: 300px; overflow: auto; border-radius: 16px; background: var(--bubble); font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.file-row { width: 100%; display: flex; align-items: center; gap: 12px; padding: 11px 8px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 14px; }
+.file-row svg { flex: none; color: var(--soft); }
+.file-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .file-row:hover, .job-toggle:hover { background: var(--bubble); } }

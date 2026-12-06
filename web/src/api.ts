@@ -77,6 +77,27 @@ export interface Routine {
   taskId?: string
 }
 
+export interface ThreadRef { kind: 'task' | 'channel'; id: string; title: string }
+
+export interface Job {
+  id: string
+  kind: string
+  label: string
+  status: 'running' | 'stopping' | 'completed' | 'killed' | 'failed'
+  progress?: string
+  exitCode?: number
+  startedAt: number
+  finishedAt?: number
+  owner: ThreadRef
+}
+
+export interface ComputerState {
+  machine: Machine & { uptimeSeconds: number; load: number; cores: number; diskTotal?: number; diskFree?: number }
+  active: { label: string; since: number; owner: ThreadRef }[]
+  jobs: Job[]
+  files: MadeFile[]
+}
+
 export interface Approval {
   id: string
   channelId?: string
@@ -131,6 +152,10 @@ export const api = {
   routines: () => request<{ routines: Routine[] }>('GET', 'routines'),
   routineAction: (id: string, action: 'pause' | 'resume' | 'run' | 'delete') =>
     request<{ routines: Routine[] }>('POST', `routines/${encodeURIComponent(id)}`, { action }),
+  computer: () => request<ComputerState>('GET', 'computer'),
+  jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),
+  stopJob: (id: string) => request<{ result: string }>('POST', `jobs/${encodeURIComponent(id)}/stop`, {}),
+  fileUrl: (path: string, download = false) => `api/files/file?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`,
   made: () => request<{ files: MadeFile[] }>('GET', 'made'),
   madeUrl: (path: string, download = false) => `./api/made/file?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`,
   decide: (id: string, decision: 'allow' | 'reject') => request<{ ok: true }>('POST', `approvals/${id}`, { decision }),

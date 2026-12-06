@@ -60,7 +60,12 @@ export function Make({ refreshKey }: { refreshKey: number }) {
   )
 }
 
-function Viewer({ file, onBack }: { file: MadeFile; onBack: () => void }) {
+export function Viewer({ file, onBack, url = api.madeUrl, backLabel = 'Back to Make' }: {
+  file: MadeFile
+  onBack: () => void
+  url?: (path: string, download?: boolean) => string
+  backLabel?: string
+}) {
   const [text, setText] = useState<string>()
   const [error, setError] = useState<string>()
   const asImage = file.kind === 'image' && file.viewable
@@ -69,29 +74,29 @@ function Viewer({ file, onBack }: { file: MadeFile; onBack: () => void }) {
   useEffect(() => {
     if (!asText) return
     let live = true
-    fetch(api.madeUrl(file.path), { credentials: 'same-origin' })
+    fetch(url(file.path), { credentials: 'same-origin' })
       .then(response => (response.ok ? response.text() : Promise.reject(new Error(`Could not open the file (${response.status})`))))
       .then(value => { if (live) setText(value) })
       .catch((failure: unknown) => { if (live) setError(failure instanceof Error ? failure.message : String(failure)) })
     return () => { live = false }
-  }, [file.path, asText])
+  }, [file.path, asText, url])
 
   const markdown = /\.(md|markdown)$/i.test(file.name)
 
   return (
     <>
       <div className="task-bar">
-        <button className="icon-button" aria-label="Back to Make" onClick={onBack}><ArrowLeft size={22} /></button>
+        <button className="icon-button" aria-label={backLabel} onClick={onBack}><ArrowLeft size={22} /></button>
         <div className="task-bar-text">
           <div className="task-bar-title">{file.name}</div>
           <div className="task-sub">{LABELS[file.kind]} · {size(file.size)} · {dateFormat.format(file.modifiedAt)}</div>
         </div>
-        <a className="mini quiet" href={api.madeUrl(file.path, true)} download={file.name}><Download size={14} /> Download</a>
+        <a className="mini quiet" href={url(file.path, true)} download={file.name}><Download size={14} /> Download</a>
       </div>
       <div className="scroll">
         <div className="page">
           {error !== undefined && <p className="notice" role="alert">{error}</p>}
-          {asImage && <div className="viewer"><img src={api.madeUrl(file.path)} alt={file.name} /></div>}
+          {asImage && <div className="viewer"><img src={url(file.path)} alt={file.name} /></div>}
           {asText && text !== undefined && (
             <div className="viewer">{markdown ? <Prose text={text} /> : <pre>{text}</pre>}</div>
           )}

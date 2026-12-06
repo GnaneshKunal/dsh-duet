@@ -182,7 +182,17 @@ export function App() {
           />
         )}
         {tab === 'make' && <Make refreshKey={rev} />}
-        {tab === 'computer' && <Computer machine={boot.machine} />}
+        {tab === 'computer' && (
+          <Computer
+            machine={boot.machine}
+            rev={rev}
+            onOpenThread={thread => {
+              if (thread.kind === 'channel') return openChannel(thread.id)
+              setTaskId(thread.id)
+              setTab('tasks')
+            }}
+          />
+        )}
 
         <nav className="tabbar" aria-label="Sections">
           <div className="tabs">
