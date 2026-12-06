@@ -627,6 +627,30 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 200, { url: status.url, signInUrl: code.length === 0 ? undefined : `${status.base}${base}/enter#${code}` })
     },
 
+    // Connectors are dsh's MCP servers. Duet shows their state and can
+    // reconnect one; adding and signing in stays in the dsh app's settings.
+    'GET connectors': async (_req, res) => {
+      const manager = ctx.get('mcpManager')
+      if (manager === undefined) return sendJson(res, 200, { available: false, connectors: [] })
+      sendJson(res, 200, {
+        available: true,
+        connectors: manager.list().map(server => ({
+          name: server.name,
+          state: server.status?.state ?? 'unknown',
+          error: typeof server.status?.lastError === 'string' ? clip(server.status.lastError, 200) : undefined,
+          tools: Array.isArray(server.status?.tools) ? server.status.tools.length : server.status?.toolCount,
+          needsSignIn: server.authorization !== undefined,
+        })),
+      })
+    },
+
+    'POST connectors/:name/restart': async (_req, res, [name]) => {
+      const manager = ctx.get('mcpManager')
+      if (manager === undefined || !manager.list().some(server => server.name === name)) return sendJson(res, 404, { error: 'no such connector' })
+      await manager.restart(name)
+      sendJson(res, 200, { ok: true })
+    },
+
     'GET computer': async (_req, res) => {
       sendJson(res, 200, {
         machine: await computer.machine(),

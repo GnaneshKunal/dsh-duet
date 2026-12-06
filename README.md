@@ -86,7 +86,14 @@ person's next message (once, again after a change or a compaction) inside a
 marked block that the page cuts out of the thread. Tasks started from a channel
 begin with its rules.
 
-Not built yet: dictation and voice, connectors view.
+Touch: the page frame is fixed and only lists scroll; the channel list follows
+the finger from the left edge; on a sub-page the same swipe goes back; the tab
+bar steps aside while the keyboard is open.
+
+Connectors (Computer tab): lists dsh's MCP servers with their live state and a
+reconnect button. Adding and signing in stays in the dsh app's settings.
+
+Not built yet: dictation and voice.
 
 Known: schedules live in the shared dsh home, so a routine created on the
 `duet-dev` host is also visible to the main `web` host. The task and channel

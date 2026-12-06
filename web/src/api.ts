@@ -122,6 +122,14 @@ export interface Remote {
   detail?: string
 }
 
+export interface Connector {
+  name: string
+  state: string
+  error?: string
+  tools?: number
+  needsSignIn: boolean
+}
+
 export interface Approval {
   id: string
   channelId?: string
@@ -194,6 +202,8 @@ export const api = {
     if (!response.ok || body.path === undefined) throw new ApiError(response.status, body.error ?? `Upload failed (${response.status})`)
     return body.path
   },
+  connectors: () => request<{ available: boolean; connectors: Connector[] }>('GET', 'connectors'),
+  restartConnector: (name: string) => request<{ ok: boolean }>('POST', `connectors/${encodeURIComponent(name)}/restart`, {}),
   computer: () => request<ComputerState>('GET', 'computer'),
   jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),
   stopJob: (id: string) => request<{ result: string }>('POST', `jobs/${encodeURIComponent(id)}/stop`, {}),

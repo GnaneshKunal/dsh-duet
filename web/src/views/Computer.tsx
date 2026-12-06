@@ -4,6 +4,7 @@ import { api, type ComputerState, type Job, type MadeFile, type Machine, type Th
 import { Dots } from '../components/Glyphs'
 import { Viewer } from './Make'
 import { Phone } from './Phone'
+import { Connectors } from './Connectors'
 
 const PLATFORMS: Record<string, string> = { darwin: 'macOS', linux: 'Linux', win32: 'Windows' }
 
@@ -92,6 +93,8 @@ export function Computer({ machine, rev, onOpenThread }: Props) {
             ))}
           </ul>
         </section>
+
+        <Connectors rev={rev} />
 
         <Phone />
 
