@@ -1,0 +1,147 @@
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { Check, ChevronRight, X } from 'lucide-react'
+import type { Channel } from '../api'
+import { Composer } from '../components/Composer'
+import { Dots } from '../components/Glyphs'
+import { useThread, type Item, type Step } from '../thread'
+
+const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
+const dayKey = (time: number) => new Date(time).toDateString()
+
+export function Chat({ channel }: { channel?: Channel }) {
+  const { thread, send, stop } = useThread(channel?.id)
+  const scroller = useRef<HTMLDivElement>(null)
+  const pinned = useRef(true)
+
+  // Stay at the bottom while new content arrives, unless the reader scrolled up.
+  useLayoutEffect(() => {
+    const element = scroller.current
+    if (element !== null && pinned.current) element.scrollTop = element.scrollHeight
+  }, [thread.items, thread.streaming, thread.running])
+
+  useEffect(() => { pinned.current = true }, [channel?.id])
+
+  const lastSteps = thread.items[thread.items.length - 1]
+  const activeStep = lastSteps?.kind === 'steps' ? lastSteps.steps.find(s => s.status === 'running') : undefined
+  const empty = thread.items.length === 0 && thread.status !== 'connecting'
+
+  let previousDay: string | undefined
+
+  return (
+    <>
+      <div
+        className="scroll"
+        ref={scroller}
+        onScroll={event => {
+          const el = event.currentTarget
+          pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+        }}
+      >
+        <div className="thread">
+          {empty && (
+            <div className="empty">
+              <h2>{channel?.main === false ? `#${channel.name}` : 'What needs doing?'}</h2>
+              <p>
+                {channel?.main === false
+                  ? 'This channel is empty. Say what it is for, and what you want handled here.'
+                  : 'Message it like you would a person. It works on this machine and tells you when something is ready.'}
+              </p>
+            </div>
+          )}
+
+          {thread.items.map(item => {
+            const day = 'time' in item ? dayKey(item.time) : previousDay
+            const showDay = 'time' in item && day !== previousDay
+            previousDay = day
+            return (
+              <Fragment key={item.key}>
+                {showDay && <div className="day">{dayFormat.format('time' in item ? item.time : 0)}</div>}
+                <Row item={item} />
+              </Fragment>
+            )
+          })}
+
+          {thread.streaming.length > 0 && (
+            <div className="bubble assistant streaming"><Prose text={thread.streaming} /></div>
+          )}
+
+          {thread.running && thread.streaming.length === 0 && (
+            <div className="working" role="status">
+              <Dots />
+              <span>{activeStep?.label ?? (thread.thinking ? 'Thinking' : 'Working')}</span>
+            </div>
+          )}
+
+          {thread.error !== undefined && <div className="notice" role="alert">{thread.error}</div>}
+          {thread.status === 'offline' && <div className="notice">Reconnecting…</div>}
+        </div>
+      </div>
+
+      <div className="dock">
+        <Composer
+          placeholder={channel?.main === false ? `Message #${channel.name}` : 'Message Duet'}
+          running={thread.running}
+          disabled={channel === undefined}
+          onSend={send}
+          onStop={stop}
+        />
+      </div>
+    </>
+  )
+}
+
+function Row({ item }: { item: Item }) {
+  if (item.kind === 'steps') return <Steps steps={item.steps} />
+  if (item.kind === 'user') {
+    return (
+      <div className={`bubble user${item.pending ? ' pending' : ''}${item.failed ? ' failed' : ''}`}>
+        {item.text}
+        {item.failed && <span className="bubble-note">Not sent</span>}
+      </div>
+    )
+  }
+  return <div className="bubble assistant"><Prose text={item.text} /></div>
+}
+
+function Prose({ text }: { text: string }) {
+  return (
+    <div className="prose">
+      <Markdown
+        remarkPlugins={[remarkGfm]}
+        components={{ a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" /> }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  )
+}
+
+function Steps({ steps }: { steps: Step[] }) {
+  const [open, setOpen] = useState(false)
+  const running = steps.some(s => s.status === 'running')
+  const failed = steps.filter(s => s.status === 'failed').length
+  // The live step is shown in the "working" row; the group stays collapsed.
+  const summary = running
+    ? `Step ${steps.length}`
+    : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}${failed > 0 ? ` · ${failed} failed` : ''}`
+  return (
+    <div className="steps">
+      <button className="steps-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
+        <ChevronRight size={15} className="chevron" />
+        <span>{summary}</span>
+      </button>
+      {open && (
+        <ul>
+          {steps.map(step => (
+            <li key={step.callId} data-status={step.status}>
+              {step.status === 'running' ? <Dots /> : step.status === 'failed' ? <X size={14} /> : <Check size={14} />}
+              <span>{step.label}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}

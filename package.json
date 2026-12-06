@@ -1,0 +1,22 @@
+{
+  "name": "dsh-duet",
+  "version": "0.0.1",
+  "description": "A messaging-style web app for DeepSeek Harness: channels, tasks and finished work, served at /duet by the running dsh web host.",
+  "license": "MIT",
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./cordis.patch.yml": "./cordis.patch.yml"
+  },
+  "files": ["index.js", "src/host", "web/dist", "cordis.patch.yml"],
+  "scripts": {
+    "build": "cd web && npm run build",
+    "dev:web": "cd web && npm run dev"
+  },
+  "engines": { "node": ">=22", "dsh": "^0.2.3-alpha.4" },
+  "dsh": {
+    "manifestVersion": 1,
+    "bundle": { "patch": "./cordis.patch.yml" }
+  }
+}

@@ -1,0 +1,168 @@
+/** Turns the channel's frame stream into the list the chat view renders. */
+
+import { useCallback, useEffect, useReducer, useRef } from 'react'
+import { api, type Frame, type WireEvent } from './api'
+
+export interface Step {
+  callId: string
+  label: string
+  status: 'running' | 'done' | 'failed'
+}
+
+export type Item =
+  | { kind: 'user'; key: string; text: string; time: number; pending?: boolean; failed?: boolean }
+  | { kind: 'assistant'; key: string; text: string; time: number }
+  | { kind: 'steps'; key: string; steps: Step[] }
+
+export interface Thread {
+  status: 'connecting' | 'live' | 'offline'
+  items: Item[]
+  running: boolean
+  /** Text of the assistant reply being streamed right now. */
+  streaming: string
+  thinking: boolean
+  error?: string
+}
+
+type Action =
+  | { type: 'frame'; frame: Frame }
+  | { type: 'status'; status: Thread['status'] }
+  | { type: 'optimistic'; rpcId: string; text: string }
+  | { type: 'send-failed'; rpcId: string; error: string }
+  | { type: 'reset' }
+
+const EMPTY: Thread = { status: 'connecting', items: [], running: false, streaming: '', thinking: false }
+
+function applyEvent(thread: Thread, event: WireEvent): Thread {
+  const items = thread.items
+  switch (event.type) {
+    case 'user/message': {
+      const key = `u:${event.rpcId ?? event.id}`
+      const item: Item = { kind: 'user', key, text: event.text, time: event.time }
+      const index = items.findIndex(i => i.key === key)
+      return { ...thread, items: index === -1 ? [...items, item] : items.map((i, n) => (n === index ? item : i)) }
+    }
+    case 'assistant/message':
+      return {
+        ...thread,
+        streaming: '',
+        thinking: false,
+        items: [...items, { kind: 'assistant', key: `a:${event.seq}`, text: event.text, time: event.time }],
+      }
+    case 'tool/call': {
+      const step: Step = { callId: event.callId, label: event.label, status: 'running' }
+      const last = items[items.length - 1]
+      // Consecutive tool calls collapse into one group.
+      if (last?.kind === 'steps') {
+        return { ...thread, items: [...items.slice(0, -1), { ...last, steps: [...last.steps, step] }] }
+      }
+      return { ...thread, items: [...items, { kind: 'steps', key: `s:${event.seq}`, steps: [step] }] }
+    }
+    case 'tool/result':
+      return {
+        ...thread,
+        items: items.map(item => (item.kind !== 'steps' ? item : {
+          ...item,
+          steps: item.steps.map(s => (s.callId === event.callId ? { ...s, status: event.failed ? 'failed' : 'done' } : s)),
+        })),
+      }
+    case 'turn/start':
+      return { ...thread, running: true, error: undefined }
+    case 'turn/end':
+      return {
+        ...thread,
+        running: false,
+        streaming: '',
+        thinking: false,
+        error: event.reason === 'completed' || event.reason === 'cancelled' ? undefined : `Stopped: ${event.reason}`,
+        // A step still marked running when the turn ends was interrupted.
+        items: items.map(item => (item.kind !== 'steps' ? item : {
+          ...item,
+          steps: item.steps.map(s => (s.status === 'running' ? { ...s, status: 'failed' } : s)),
+        })),
+      }
+  }
+}
+
+function reduce(thread: Thread, action: Action): Thread {
+  switch (action.type) {
+    case 'reset':
+      return EMPTY
+    case 'status':
+      return { ...thread, status: action.status }
+    case 'optimistic':
+      return {
+        ...thread,
+        items: [...thread.items, { kind: 'user', key: `u:${action.rpcId}`, text: action.text, time: Date.now(), pending: true }],
+      }
+    case 'send-failed':
+      return {
+        ...thread,
+        error: action.error,
+        items: thread.items.map(i => (i.key === `u:${action.rpcId}` && i.kind === 'user' ? { ...i, pending: false, failed: true } : i)),
+      }
+    case 'frame': {
+      const frame = action.frame
+      if (frame.type === 'snapshot') {
+        // Messages sent but not yet in the log survive a reconnect.
+        const pending = thread.items.filter(i => i.kind === 'user' && i.pending)
+        let next: Thread = { ...EMPTY, status: 'live' }
+        for (const event of frame.events) next = applyEvent(next, event)
+        const known = new Set(next.items.map(i => i.key))
+        next = { ...next, items: [...next.items, ...pending.filter(i => !known.has(i.key))] }
+        if (frame.live !== undefined) next = { ...next, running: true, streaming: frame.live.text }
+        return next
+      }
+      if (frame.type === 'event') return applyEvent(thread, frame.event)
+      switch (frame.op) {
+        case 'start':
+          return { ...thread, running: true, streaming: '', thinking: false }
+        case 'thinking':
+          return { ...thread, thinking: true }
+        case 'text':
+          return { ...thread, thinking: false, streaming: thread.streaming + frame.text }
+        case 'end':
+          // A committed attempt arrives as an assistant/message event.
+          return frame.committed ? thread : { ...thread, streaming: '', thinking: false }
+      }
+    }
+  }
+}
+
+export function useThread(channelId: string | undefined) {
+  const [thread, dispatch] = useReducer(reduce, EMPTY)
+  const idRef = useRef(channelId)
+  idRef.current = channelId
+
+  useEffect(() => {
+    dispatch({ type: 'reset' })
+    if (channelId === undefined) return
+    const source = new EventSource(api.eventsUrl(channelId))
+    source.addEventListener('frame', event => {
+      dispatch({ type: 'frame', frame: JSON.parse((event as MessageEvent<string>).data) as Frame })
+    })
+    source.addEventListener('open', () => dispatch({ type: 'status', status: 'live' }))
+    // EventSource reconnects on its own; the next snapshot rebuilds the list.
+    source.addEventListener('error', () => dispatch({ type: 'status', status: 'offline' }))
+    return () => source.close()
+  }, [channelId])
+
+  const send = useCallback(async (text: string) => {
+    const id = idRef.current
+    if (id === undefined) return
+    const rpcId = crypto.randomUUID()
+    dispatch({ type: 'optimistic', rpcId, text })
+    try {
+      await api.send(id, text, rpcId)
+    } catch (error) {
+      dispatch({ type: 'send-failed', rpcId, error: error instanceof Error ? error.message : String(error) })
+    }
+  }, [])
+
+  const stop = useCallback(() => {
+    const id = idRef.current
+    if (id !== undefined) void api.cancel(id).catch(() => {})
+  }, [])
+
+  return { thread, send, stop }
+}

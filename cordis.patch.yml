@@ -1,0 +1,9 @@
+# Mounts the Duet web app at /duet on the dsh web host.
+# Every route keeps the web server's default `required` auth, so the page and
+# its API are only reachable with the same login cookie as the stock UI.
+- insert:
+    - id: dsh-duet
+      name: dsh-duet
+      config:
+        path: /duet
+        workspacePath: !!js process.env.DSH_DUET_WORKSPACE

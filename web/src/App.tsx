@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Laptop, ListChecks, MessageCircle, SquarePen } from 'lucide-react'
+import { ApiError, api, type Bootstrap, type Channel } from './api'
+import { Mark, MenuGlyph } from './components/Glyphs'
+import { ChannelList } from './components/ChannelList'
+import { Chat } from './views/Chat'
+import { Tasks } from './views/Tasks'
+import { Make } from './views/Make'
+import { Computer } from './views/Computer'
+
+type Tab = 'chat' | 'tasks' | 'make' | 'computer'
+
+const TABS = [
+  { id: 'chat', label: 'Chat', icon: MessageCircle },
+  { id: 'tasks', label: 'Tasks', icon: ListChecks },
+  { id: 'make', label: 'Make', icon: SquarePen },
+] as const
+
+const LAST_CHANNEL = 'duet:last-channel'
+
+export function App() {
+  const [boot, setBoot] = useState<Bootstrap>()
+  const [failure, setFailure] = useState<{ status: number; message: string }>()
+  const [tab, setTab] = useState<Tab>('chat')
+  const [channelId, setChannelId] = useState<string>()
+  const [drawer, setDrawer] = useState(false)
+  const [account, setAccount] = useState(false)
+
+  useEffect(() => {
+    api.bootstrap().then(value => {
+      setBoot(value)
+      const remembered = localStorage.getItem(LAST_CHANNEL)
+      const initial = value.channels.find(c => c.id === remembered) ?? value.channels.find(c => c.main) ?? value.channels[0]
+      setChannelId(initial?.id)
+    }).catch((error: unknown) => {
+      setFailure({
+        status: error instanceof ApiError ? error.status : 0,
+        message: error instanceof Error ? error.message : String(error),
+      })
+    })
+  }, [])
+
+  const channel = useMemo(() => boot?.channels.find(c => c.id === channelId), [boot, channelId])
+
+  const openChannel = useCallback((id: string) => {
+    setChannelId(id)
+    localStorage.setItem(LAST_CHANNEL, id)
+    setTab('chat')
+    setDrawer(false)
+  }, [])
+
+  const createChannel = useCallback(async (name: string) => {
+    const { channel: created } = await api.createChannel(name)
+    setBoot(current => (current === undefined ? current : { ...current, channels: [...current.channels, created] }))
+    openChannel(created.id)
+  }, [openChannel])
+
+  const removeChannel = useCallback(async (target: Channel) => {
+    await api.removeChannel(target.id)
+    setBoot(current => (current === undefined ? current : { ...current, channels: current.channels.filter(c => c.id !== target.id) }))
+    setChannelId(current => (current === target.id ? boot?.channels.find(c => c.main)?.id : current))
+  }, [boot])
+
+  if (failure !== undefined) return <SignedOut failure={failure} />
+  if (boot === undefined) return <div className="splash"><Mark size={44} /></div>
+
+  const initial = boot.machine.user.slice(0, 1).toUpperCase()
+  const channels = (
+    <ChannelList
+      channels={boot.channels}
+      activeId={channelId}
+      onOpen={openChannel}
+      onCreate={createChannel}
+      onRemove={removeChannel}
+    />
+  )
+
+  return (
+    <div className="app">
+      <aside className="sidebar">{channels}</aside>
+
+      {drawer && (
+        <div className="scrim" onClick={() => setDrawer(false)}>
+          <aside className="drawer" onClick={event => event.stopPropagation()}>{channels}</aside>
+        </div>
+      )}
+
+      <main className="stage">
+        <header className="topbar">
+          <button className="round menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
+            <MenuGlyph />
+          </button>
+          <div className="topbar-center">
+            <button className="round orb" aria-label="Main thread" onClick={() => {
+              const main = boot.channels.find(c => c.main)
+              if (main !== undefined) openChannel(main.id)
+            }}>
+              <Mark size={34} />
+            </button>
+            {tab === 'chat' && channel !== undefined && !channel.main && (
+              <div className="channel-chip"><span>#</span>{channel.name}</div>
+            )}
+          </div>
+          <div className="account">
+            <button className="round avatar" aria-label="Account" aria-expanded={account} onClick={() => setAccount(v => !v)}>
+              {initial}
+            </button>
+            {account && (
+              <div className="popover" role="menu">
+                <div className="popover-title">{boot.machine.user}</div>
+                <div className="popover-sub">{boot.machine.hostname}</div>
+                <a className="popover-link" href="/" role="menuitem">Open the dsh app</a>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {tab === 'chat' && <Chat channel={channel} />}
+        {tab === 'tasks' && <Tasks />}
+        {tab === 'make' && <Make />}
+        {tab === 'computer' && <Computer machine={boot.machine} />}
+
+        <nav className="tabbar" aria-label="Sections">
+          <div className="tabs">
+            {TABS.map(({ id, label, icon: Icon }) => (
+              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+                <Icon size={24} strokeWidth={1.8} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+          <button
+            className="round computer"
+            aria-label="Computer"
+            aria-current={tab === 'computer' ? 'page' : undefined}
+            onClick={() => setTab('computer')}
+          >
+            <Laptop size={26} strokeWidth={1.8} />
+          </button>
+        </nav>
+      </main>
+    </div>
+  )
+}
+
+function SignedOut({ failure }: { failure: { status: number; message: string } }) {
+  const signedOut = failure.status === 401 || failure.status === 403
+  return (
+    <div className="splash">
+      <Mark size={44} />
+      <h1>{signedOut ? 'Sign in to dsh first' : 'Could not reach dsh'}</h1>
+      <p>
+        {signedOut
+          ? 'Duet uses the same login as the dsh web app. Open dsh, sign in, then come back to this page.'
+          : failure.message}
+      </p>
+      {signedOut
+        ? <a className="button" href="/">Open dsh</a>
+        : <button className="button" onClick={() => location.reload()}>Try again</button>}
+    </div>
+  )
+}
