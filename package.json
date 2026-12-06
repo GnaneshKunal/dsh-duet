@@ -7,16 +7,36 @@
   "main": "index.js",
   "exports": {
     ".": "./index.js",
+    "./client": "./client.js",
+    "./package.json": "./package.json",
     "./cordis.patch.yml": "./cordis.patch.yml"
   },
-  "files": ["index.js", "src/host", "web/dist", "cordis.patch.yml"],
+  "files": [
+    "index.js",
+    "client.js",
+    "src/host",
+    "web/dist",
+    "cordis.patch.yml"
+  ],
   "scripts": {
     "build": "cd web && npm run build",
     "dev:web": "cd web && npm run dev"
   },
-  "engines": { "node": ">=22", "dsh": "^0.2.3-alpha.4" },
+  "engines": {
+    "node": ">=22",
+    "dsh": "^0.2.3-alpha.4"
+  },
   "dsh": {
     "manifestVersion": 1,
-    "bundle": { "patch": "./cordis.patch.yml" }
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    }
   }
 }
