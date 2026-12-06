@@ -106,7 +106,10 @@ detects the end of a sentence by silence, transcribes it through the same
 speech service and sends it with a hidden note asking for a short spoken
 answer. The reply is spoken while it streams: each finished sentence is
 synthesized at once and the pieces play back to back. Talking over the reply,
-or tapping the circle, stops it. Speech comes from dsh's `textToSpeech`
+or tapping the circle, stops it. Only the opening sentences are read out:
+from the first list item, table or code block on, the reply is for reading.
+Voice mode belongs to the app, so it keeps running on other tabs and
+conversations, shown as a pill at the top with mute and end buttons. Speech comes from dsh's `textToSpeech`
 service when the profile has a working provider; otherwise a Mac host speaks
 with a system voice (`say`, plugin config `voice`, default Samantha), and as a
 last resort the device's own voice is used.

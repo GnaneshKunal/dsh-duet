@@ -7,6 +7,8 @@ import { ChannelList } from './components/ChannelList'
 import { Drawer } from './components/Drawer'
 import { ChannelSheet } from './components/ChannelSheet'
 import { Chat } from './views/Chat'
+import { Voice } from './views/Voice'
+import { VoiceMode, type VoiceTarget } from './voicemode'
 import { Tasks } from './views/Tasks'
 import { Make } from './views/Make'
 import { Computer } from './views/Computer'
@@ -32,6 +34,13 @@ export function App() {
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [taskId, setTaskId] = useState<string>()
+  const [voice, setVoice] = useState<VoiceTarget>()
+  const [voiceSlot, setVoiceSlot] = useState<HTMLElement | null>(null)
+  const voiceMode = useMemo(() => ({
+    active: voice,
+    toggle: (target: VoiceTarget) => setVoice(now => (now?.kind === target.kind && now.id === target.id ? undefined : target)),
+    setSlot: setVoiceSlot,
+  }), [voice])
   const [sheet, setSheet] = useState(false)
   const [channels, setChannels] = useState<Channel[]>([])
   /** Bumped when files or routines may have changed on the host. */
@@ -175,7 +184,21 @@ export function App() {
 
       {sheet && channel !== undefined && <ChannelSheet key={channel.id} channel={channel} onClose={() => setSheet(false)} />}
 
+      <VoiceMode.Provider value={voiceMode}>
       <main className="stage">
+        {voice !== undefined && (
+          <Voice
+            key={`${voice.kind}:${voice.id}`}
+            kind={voice.kind}
+            id={voice.id}
+            where={voice.kind === 'tasks'
+              ? tasks.find(t => t.id === voice.id)?.title ?? 'Task'
+              : channels.find(c => c.id === voice.id)?.main === false ? `#${channels.find(c => c.id === voice.id)?.name}` : 'Everything'}
+            slot={voiceSlot}
+            onOpen={() => openTarget({ kind: voice.kind === 'tasks' ? 'task' : 'channel', id: voice.id })}
+            onClose={() => setVoice(undefined)}
+          />
+        )}
         <header className="topbar">
           <button className="round menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
             <MenuGlyph />
@@ -268,6 +291,7 @@ export function App() {
           </button>
         </nav>
       </main>
+      </VoiceMode.Provider>
     </div>
   )
 }

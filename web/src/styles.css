@@ -530,5 +530,21 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 .voice-status { flex: 1; min-width: 0; display: grid; gap: 1px; }
 .voice-status b { font-weight: 600; }
 .voice-status span { color: var(--soft); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.voice-end { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--red); color: #fff; }
+.voice-end, .voice-mute { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
+.voice-end { background: var(--red); color: #fff; }
+.voice-mute { background: var(--hover); }
+.voice-mute[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
 .voice-end:active { transform: scale(0.95); }
+
+/* Voice mode while another tab or conversation is on screen. */
+.voice-pill {
+  position: absolute; z-index: 6; top: calc(var(--safe-top) + 120px); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 8px; padding: 6px; max-width: calc(100% - 36px);
+  border-radius: 999px; background: var(--card); box-shadow: var(--lift); animation: fade 0.2s ease;
+}
+.voice-pill .voice-orb { width: 38px; height: 38px; }
+.voice-pill .voice-end, .voice-pill .voice-mute { width: 38px; height: 38px; }
+.voice-pill-text { display: grid; min-width: 0; padding: 0 6px; text-align: left; line-height: 1.2; }
+.voice-pill-text b { font-size: 14px; font-weight: 600; }
+.voice-pill-text span { color: var(--soft); font-size: 12px; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage:has(.voice-pill) .scroll { padding-top: calc(var(--safe-top) + 180px); }

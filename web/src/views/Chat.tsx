@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
 import { FileText } from 'lucide-react'
 import { api, type Approval, type ThreadKind } from '../api'
@@ -7,7 +7,7 @@ import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
 import { Prose } from '../components/Prose'
 import { useThread, type Item, type Step } from '../thread'
-import { Voice } from './Voice'
+import { VoiceMode } from '../voicemode'
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 const dayKey = (time: number) => new Date(time).toDateString()
@@ -23,7 +23,9 @@ interface Props {
 
 export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }: Props) {
   const { thread, send, stop } = useThread(kind, id)
-  const [voice, setVoice] = useState(false)
+  const voiceMode = useContext(VoiceMode)
+  /** Voice mode is running in this very conversation. */
+  const voice = id !== undefined && voiceMode.active?.kind === kind && voiceMode.active.id === id
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -91,14 +93,14 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
       </div>
 
       <div className="dock">
-        {voice && <Voice thread={thread} send={send} stop={stop} onClose={() => setVoice(false)} />}
+        {voice && <div className="voice-slot" ref={voiceMode.setSlot} />}
         <Composer
           placeholder={placeholder}
           running={thread.running}
           disabled={id === undefined}
           onSend={send}
           onStop={stop}
-          onVoice={() => setVoice(on => !on)}
+          onVoice={() => { if (id !== undefined) voiceMode.toggle({ kind, id }) }}
         />
       </div>
     </>

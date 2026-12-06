@@ -257,7 +257,7 @@ export async function apply(ctx, config = {}) {
   const announcedApprovals = new Set()
 
   const MAX_RULES = 4000
-  const VOICE_NOTE = 'This is a live voice conversation: the person said this out loud and hears your reply spoken as you write it. Talk the way a person talks: plain, warm, short sentences, contractions. Start with the answer itself, usually one to three sentences. No lists, markdown, code, links or file paths; if there is more detail, say it is on screen. If you need tools first, say a few words such as "One sec, checking" before you use them.'
+  const VOICE_NOTE = 'This is a live voice conversation: the person said this out loud. Your reply appears in the chat and its opening sentences are spoken as you write them. Talk the way a person talks: plain, warm, short sentences, contractions, and start with the answer itself. For a simple question, one to three spoken sentences is the whole reply. When they ask for a list, a plan, steps or other detail, first say the gist in a sentence or two, then write the full thing in this same reply as a normal list or table: everything from the first list item on is shown but not read aloud. Never say something is on screen unless it is written in this reply, and do not put the answer in a file unless they ask for a file. No links or file paths in the spoken part. If you need tools first, say a few words such as "One sec, checking" before you use them.'
 
   /**
    * Put a channel's rules in front of a message when the agent has not seen

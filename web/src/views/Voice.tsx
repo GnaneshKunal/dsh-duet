@@ -1,13 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Mic, MicOff, X } from 'lucide-react'
+import type { ThreadKind } from '../api'
 import { Mark } from '../components/Glyphs'
-import type { Thread } from '../thread'
+import { useThread } from '../thread'
 import { VoiceSession, type VoicePhase } from '../voice'
 
 interface Props {
-  thread: Thread
-  send: (text: string, options?: { voice?: boolean }) => Promise<void>
-  stop: () => void
+  kind: ThreadKind
+  id: string
+  /** Where the conversation is, for example "#gym". */
+  where: string
+  /** The bar's place in the open conversation; null while that conversation is not on screen. */
+  slot: HTMLElement | null
+  /** Go back to the conversation. */
+  onOpen: () => void
   onClose: () => void
 }
 
@@ -20,6 +27,12 @@ const LABEL: Record<VoicePhase, string> = {
 }
 
 /** Talk with the agent: it listens, answers out loud, and listens again. */
+/** Where the part meant for reading starts: the first list item, heading, table row or code block. */
+function spokenLimit(text: string) {
+  const match = /^[ \t]*(?:[-*•][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|\||```)/m.exec(text)
+  return match === null ? text.length : match.index
+}
+
 /** Where the last complete sentence after `from` ends, or `from` when there is none yet. */
 function sentenceEnd(text: string, from: number) {
   const ends = /[.!?]["')\]]*\s|\n/g
@@ -33,7 +46,9 @@ function sentenceEnd(text: string, from: number) {
   return end
 }
 
-export function Voice({ thread, send, stop, onClose }: Props) {
+export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
+  const { thread, send, stop } = useThread(kind, id)
+  const [muted, setMuted] = useState(false)
   const [phase, setPhase] = useState<VoicePhase>('listening')
   const [heard, setHeard] = useState<string>()
   const [error, setError] = useState<string>()
@@ -87,7 +102,10 @@ export function Voice({ thread, send, stop, onClose }: Props) {
       let at = wait.said[index] ?? 0
       // A restarted attempt begins again; a finished one may be a little shorter than its stream.
       if (at > text.length) at = writing ? 0 : text.length
-      const end = writing ? sentenceEnd(text, at) : text.length
+      // Lists, tables and code are for reading: speech stops where they begin.
+      const limit = spokenLimit(text)
+      if (at >= limit && limit < text.length) return
+      const end = limit < text.length ? limit : writing ? sentenceEnd(text, at) : text.length
       if (end <= at) return
       wait.said[index] = end
       const piece = text.slice(at, end).trim()
@@ -107,25 +125,59 @@ export function Voice({ thread, send, stop, onClose }: Props) {
     else if (phase === 'hearing') session.current?.sendNow()
   }
 
-  const hint = error ?? working ?? heard ?? (phase === 'speaking' ? 'Talk or tap the circle to interrupt' : phase === 'hearing' ? 'Pause when you are done' : phase === 'listening' ? 'Say something' : '\u00a0')
+  function toggleMute() {
+    session.current?.setMuted(!muted)
+    setMuted(!muted)
+  }
 
-  // A bar above the message box: the conversation stays on screen and fills in as you talk.
+  const label = muted && (phase === 'listening' || phase === 'hearing') ? 'Muted' : LABEL[phase]
+  const hint = error ?? working ?? (muted && phase === 'listening' ? 'Tap the microphone to talk again' : undefined) ?? heard
+    ?? (phase === 'speaking' ? 'Talk or tap the circle to interrupt' : phase === 'hearing' ? 'Pause when you are done' : phase === 'listening' ? 'Say something' : '\u00a0')
+
+  const orbButton = (size: number) => (
+    <button
+      ref={orb}
+      className="voice-orb"
+      data-phase={phase}
+      aria-label={phase === 'speaking' || phase === 'thinking' ? 'Stop' : phase === 'hearing' ? 'Send now' : label}
+      onClick={tapOrb}
+    >
+      <Mark size={size} />
+    </button>
+  )
+  const muteButton = (
+    <button className="voice-mute" aria-pressed={muted} aria-label={muted ? 'Unmute microphone' : 'Mute microphone'} onClick={toggleMute}>
+      {muted ? <MicOff size={20} /> : <Mic size={20} />}
+    </button>
+  )
+  const endButton = <button className="voice-end" aria-label="End voice mode" onClick={onClose}><X size={20} /></button>
+
+  // With the conversation open: a bar above the message box.
+  if (slot !== null) {
+    return createPortal(
+      <div className="voice" role="group" aria-label="Voice mode">
+        {orbButton(30)}
+        <div className="voice-status" role="status" aria-live="polite">
+          <b>{label}</b>
+          <span>{hint}</span>
+        </div>
+        {muteButton}
+        {endButton}
+      </div>,
+      slot,
+    )
+  }
+
+  // Anywhere else: a small pill at the top, so the conversation carries on.
   return (
-    <div className="voice" role="group" aria-label="Voice mode">
-      <button
-        ref={orb}
-        className="voice-orb"
-        data-phase={phase}
-        aria-label={phase === 'speaking' || phase === 'thinking' ? 'Stop' : phase === 'hearing' ? 'Send now' : LABEL[phase]}
-        onClick={tapOrb}
-      >
-        <Mark size={30} />
+    <div className="voice-pill" role="group" aria-label="Voice mode">
+      {orbButton(20)}
+      <button className="voice-pill-text" onClick={onOpen} aria-label={`Voice in ${where}: ${label}. Open the conversation`}>
+        <b>{label}</b>
+        <span>{where}</span>
       </button>
-      <div className="voice-status" role="status" aria-live="polite">
-        <b>{LABEL[phase]}</b>
-        <span>{hint}</span>
-      </div>
-      <button className="voice-end" aria-label="End voice mode" onClick={onClose}><X size={22} /></button>
+      {muteButton}
+      {endButton}
     </div>
   )
 }

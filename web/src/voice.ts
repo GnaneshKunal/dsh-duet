@@ -52,6 +52,7 @@ export class VoiceSession {
   private replyOpen = false
   private bargeMs = 0
   private closed = false
+  private muted = false
 
   constructor(private readonly callbacks: Callbacks) {}
 
@@ -83,7 +84,7 @@ export class VoiceSession {
   }
 
   private hear(samples: Float32Array) {
-    if (this.context === undefined || this.phase === 'transcribing' || this.phase === 'thinking') return
+    if (this.context === undefined || this.muted || this.phase === 'transcribing' || this.phase === 'thinking') return
     let sum = 0
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
     const rms = Math.sqrt(sum / samples.length)
@@ -138,6 +139,14 @@ export class VoiceSession {
   private setPhaseKeeping(phase: VoicePhase) {
     this.phase = phase
     this.callbacks.onPhase(phase)
+  }
+
+  /** A muted microphone hears nothing; a reply that is being spoken carries on. */
+  setMuted(muted: boolean) {
+    this.muted = muted
+    for (const track of this.stream?.getTracks() ?? []) track.enabled = !muted
+    if (muted && this.phase === 'hearing') this.setPhase('listening')
+    if (muted) this.callbacks.onLevel(0)
   }
 
   /** Stop waiting for a pause and send what was said so far. */
