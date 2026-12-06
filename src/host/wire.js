@@ -19,7 +19,7 @@ function parseArgs(raw) {
   }
 }
 
-const clip = (text, max = MAX_LABEL) => {
+export const clip = (text, max = MAX_LABEL) => {
   const line = String(text).split('\n').find(l => l.trim().length > 0)?.trim() ?? ''
   return line.length > max ? `${line.slice(0, max - 1)}…` : line
 }
@@ -41,7 +41,7 @@ export function toolLabel(name, rawArgs) {
   }
 }
 
-const textOf = content => (Array.isArray(content) ? content : [])
+export const textOf = content => (Array.isArray(content) ? content : [])
   .filter(part => part?.type === 'text' && typeof part.text === 'string')
   .map(part => part.text)
   .join('\n\n')

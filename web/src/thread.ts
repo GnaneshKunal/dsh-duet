@@ -1,7 +1,7 @@
 /** Turns the channel's frame stream into the list the chat view renders. */
 
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { api, type Frame, type WireEvent } from './api'
+import { api, type Frame, type ThreadKind, type WireEvent } from './api'
 
 export interface Step {
   callId: string
@@ -129,15 +129,15 @@ function reduce(thread: Thread, action: Action): Thread {
   }
 }
 
-export function useThread(channelId: string | undefined) {
+export function useThread(kind: ThreadKind, threadId: string | undefined) {
   const [thread, dispatch] = useReducer(reduce, EMPTY)
-  const idRef = useRef(channelId)
-  idRef.current = channelId
+  const ref = useRef({ kind, id: threadId })
+  ref.current = { kind, id: threadId }
 
   useEffect(() => {
     dispatch({ type: 'reset' })
-    if (channelId === undefined) return
-    const source = new EventSource(api.eventsUrl(channelId))
+    if (threadId === undefined) return
+    const source = new EventSource(api.eventsUrl(kind, threadId))
     source.addEventListener('frame', event => {
       dispatch({ type: 'frame', frame: JSON.parse((event as MessageEvent<string>).data) as Frame })
     })
@@ -145,23 +145,23 @@ export function useThread(channelId: string | undefined) {
     // EventSource reconnects on its own; the next snapshot rebuilds the list.
     source.addEventListener('error', () => dispatch({ type: 'status', status: 'offline' }))
     return () => source.close()
-  }, [channelId])
+  }, [kind, threadId])
 
   const send = useCallback(async (text: string) => {
-    const id = idRef.current
+    const { kind: k, id } = ref.current
     if (id === undefined) return
     const rpcId = crypto.randomUUID()
     dispatch({ type: 'optimistic', rpcId, text })
     try {
-      await api.send(id, text, rpcId)
+      await api.send(k, id, text, rpcId)
     } catch (error) {
       dispatch({ type: 'send-failed', rpcId, error: error instanceof Error ? error.message : String(error) })
     }
   }, [])
 
   const stop = useCallback(() => {
-    const id = idRef.current
-    if (id !== undefined) void api.cancel(id).catch(() => {})
+    const { kind: k, id } = ref.current
+    if (id !== undefined) void api.cancel(k, id).catch(() => {})
   }, [])
 
   return { thread, send, stop }

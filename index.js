@@ -18,7 +18,7 @@ import { createHub } from './src/host/hub.js'
 import { openSse, readJson, sendJson, serveStatic } from './src/host/http.js'
 import { seedWorkspace } from './src/host/seed.js'
 import { Store, dshHome } from './src/host/store.js'
-import { compactFrame, toolLabel } from './src/host/wire.js'
+import { clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
 export const inject = ['webServer', 'typertGateway', 'connection']
@@ -49,7 +49,47 @@ export async function apply(ctx, config = {}) {
   /** Which Duet thing owns a session, if any. */
   const ownerOf = sessionId => {
     const channel = store.channels.find(c => c.sessionId === sessionId)
-    return channel === undefined ? undefined : { channelId: channel.id }
+    if (channel !== undefined) return { channelId: channel.id }
+    const task = store.taskBySession(sessionId)
+    return task === undefined ? undefined : { taskId: task.id, channelId: task.channelId }
+  }
+
+  const publicTask = t => ({
+    id: t.id, title: t.title, channelId: t.channelId, status: t.status, note: t.note, createdAt: t.createdAt, updatedAt: t.updatedAt,
+  })
+  const taskList = () => store.tasks.map(publicTask)
+  const patchTask = (id, patch) => {
+    if (store.patchTask(id, patch) !== undefined) hub.broadcast('tasks', taskList())
+  }
+
+  // A task's status follows its session, whether or not a page is open.
+  // Only the person moves a task to `done`.
+  ctx.on('session/event', (session, event) => {
+    const task = store.taskBySession(session?.id)
+    if (task === undefined) return
+    switch (event?.type) {
+      case 'turn/start':
+        return patchTask(task.id, { status: 'working' })
+      case 'tool/call':
+        return patchTask(task.id, { note: toolLabel(event.data.name, event.data.arguments) })
+      case 'assistant/message': {
+        const text = textOf(event.data?.message?.content)
+        return text.length === 0 ? undefined : patchTask(task.id, { note: clip(text, 160) })
+      }
+      case 'turn/end':
+        return patchTask(task.id, { status: task.status === 'done' ? 'done' : 'review' })
+    }
+  })
+
+  /** After a host restart a task may still say `working` with no turn running. */
+  let reconciled = false
+  async function reconcileTasks() {
+    if (reconciled) return
+    reconciled = true
+    await Promise.all(store.tasks.filter(t => t.status === 'working').map(async task => {
+      const state = await host.state(task.sessionId).catch(() => undefined)
+      if (state?.running !== true) patchTask(task.id, { status: 'review' })
+    }))
   }
 
   // Tool calls seen on Duet sessions, so an approval card can show the action
@@ -82,6 +122,50 @@ export async function apply(ctx, config = {}) {
   }
 
   const publicChannel = c => ({ id: c.id, name: c.name, main: c.main === true, createdAt: c.createdAt })
+
+  /** Message, stream, cancel and state routes for anything backed by a session. */
+  function threadRoutes(kind, find) {
+    const withThread = handler => async (req, res, [id]) => {
+      const thread = find(id)
+      if (thread === undefined) return sendJson(res, 404, { error: 'not found' })
+      await handler(req, res, thread)
+    }
+    return {
+      [`GET ${kind}/:id/events`]: withThread(async (req, res, thread) => {
+        const sse = openSse(req, res)
+        try {
+          // `?raw=1` passes dsh's frames through untouched, for development.
+          const raw = new URL(req.url, 'http://duet.invalid').searchParams.get('raw') === '1'
+          await host.follow(thread.sessionId, sse.signal, frame => {
+            const compact = raw ? frame : compactFrame(frame)
+            if (compact !== undefined) sse.send('frame', compact)
+          }, { maxMessages: 60 })
+        } catch (error) {
+          if (!sse.signal.aborted) sse.send('failure', host.failure(error))
+        } finally {
+          sse.end()
+        }
+      }),
+      [`POST ${kind}/:id/messages`]: withThread(async (req, res, thread) => {
+        const body = await readJson(req)
+        const text = typeof body.text === 'string' ? body.text.trim() : ''
+        if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
+        const receipt = await host.prompt(thread.sessionId, text, {
+          requestId: typeof body.requestId === 'string' && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : undefined,
+          mode: body.mode,
+          clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+        })
+        sendJson(res, 202, receipt)
+      }),
+      [`POST ${kind}/:id/cancel`]: withThread(async (_req, res, thread) => {
+        await host.cancel(thread.sessionId)
+        sendJson(res, 202, { ok: true })
+      }),
+      [`GET ${kind}/:id/state`]: withThread(async (_req, res, thread) => {
+        sendJson(res, 200, await host.state(thread.sessionId))
+      }),
+    }
+  }
 
   /** @type {Record<string, (req: any, res: any, params: string[]) => Promise<void>>} */
   const routes = {
@@ -120,48 +204,45 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 200, { ok: true })
     },
 
-    'GET channels/:id/events': async (req, res, [id]) => {
-      const channel = store.channel(id)
-      if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
-      const sse = openSse(req, res)
-      try {
-        // `?raw=1` passes dsh's frames through untouched, for development.
-        const raw = new URL(req.url, 'http://duet.invalid').searchParams.get('raw') === '1'
-        await host.follow(channel.sessionId, sse.signal, frame => {
-          const compact = raw ? frame : compactFrame(frame)
-          if (compact !== undefined) sse.send('frame', compact)
-        }, { maxMessages: 60 })
-      } catch (error) {
-        if (!sse.signal.aborted) sse.send('failure', host.failure(error))
-      } finally {
-        sse.end()
-      }
+    ...threadRoutes('channels', id => store.channel(id)),
+    ...threadRoutes('tasks', id => store.task(id)),
+
+    'GET tasks': async (_req, res) => {
+      await reconcileTasks()
+      sendJson(res, 200, { tasks: taskList() })
     },
 
-    'POST channels/:id/messages': async (req, res, [id]) => {
-      const channel = store.channel(id)
-      if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
+    'POST tasks': async (req, res) => {
       const body = await readJson(req)
       const text = typeof body.text === 'string' ? body.text.trim() : ''
       if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
-      const receipt = await host.prompt(channel.sessionId, text, {
-        requestId: typeof body.requestId === 'string' && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : undefined,
-        mode: body.mode,
-        clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
-      })
-      sendJson(res, 202, receipt)
+      const channel = store.channel(body.channelId) ?? await ensureMain()
+      const title = clip(text, 90)
+      const sessionId = await host.createSession(`Duet task · ${title}`)
+      const task = await store.addTask({ title, sessionId, channelId: channel.id })
+      hub.broadcast('tasks', taskList())
+      await host.prompt(sessionId, text, { clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined })
+      sendJson(res, 201, { task: publicTask(task) })
     },
 
-    'POST channels/:id/cancel': async (_req, res, [id]) => {
-      const channel = store.channel(id)
-      if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
-      await host.cancel(channel.sessionId)
-      sendJson(res, 202, { ok: true })
+    'POST tasks/:id/status': async (req, res, [id]) => {
+      const body = await readJson(req)
+      if (body.status !== 'done' && body.status !== 'review') return sendJson(res, 400, { error: 'status must be done or review' })
+      if (store.task(id) === undefined) return sendJson(res, 404, { error: 'no such task' })
+      patchTask(id, { status: body.status })
+      sendJson(res, 200, { task: publicTask(store.task(id)) })
+    },
+
+    'DELETE tasks/:id': async (_req, res, [id]) => {
+      // The session itself is kept; it stays reachable from the stock UI.
+      if (!await store.removeTask(id)) return sendJson(res, 404, { error: 'no such task' })
+      hub.broadcast('tasks', taskList())
+      sendJson(res, 200, { ok: true })
     },
 
     'GET stream': async (req, res) => {
       const sse = openSse(req, res)
-      hub.add(sse, [['approvals', approvals.list()]])
+      hub.add(sse, [['approvals', approvals.list()], ['tasks', taskList()]])
       await new Promise(resolve => sse.signal.addEventListener('abort', resolve, { once: true }))
     },
 
@@ -172,11 +253,6 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 200, { ok: true })
     },
 
-    'GET channels/:id/state': async (_req, res, [id]) => {
-      const channel = store.channel(id)
-      if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
-      sendJson(res, 200, await host.state(channel.sessionId))
-    },
   }
 
   const compiled = Object.entries(routes).map(([key, handler]) => {

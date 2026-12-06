@@ -41,9 +41,22 @@ export type Frame =
   | { type: 'stream'; op: 'text'; attemptId: string; text: string }
   | { type: 'stream'; op: 'end'; attemptId: string; committed: boolean }
 
+export type ThreadKind = 'channels' | 'tasks'
+
+export interface Task {
+  id: string
+  title: string
+  channelId?: string
+  status: 'working' | 'review' | 'done'
+  note: string
+  createdAt: number
+  updatedAt: number
+}
+
 export interface Approval {
   id: string
   channelId?: string
+  taskId?: string
   toolName: string
   callId?: string
   action: string
@@ -75,18 +88,23 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   return response.json() as Promise<T>
 }
 
+const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
 export const api = {
   bootstrap: () => request<Bootstrap>('GET', 'bootstrap'),
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
   renameChannel: (id: string, name: string) => request<{ channel: Channel }>('PATCH', `channels/${id}`, { name }),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),
-  send: (id: string, text: string, requestId: string) => request<{ requestId: string }>('POST', `channels/${id}/messages`, {
+  send: (kind: ThreadKind, id: string, text: string, requestId: string) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
     text,
     requestId,
-    timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone,
   }),
-  cancel: (id: string) => request<{ ok: true }>('POST', `channels/${id}/cancel`, {}),
+  cancel: (kind: ThreadKind, id: string) => request<{ ok: true }>('POST', `${kind}/${id}/cancel`, {}),
+  createTask: (text: string, channelId?: string) => request<{ task: Task }>('POST', 'tasks', { text, channelId, timeZone }),
+  setTaskStatus: (id: string, status: 'done' | 'review') => request<{ task: Task }>('POST', `tasks/${id}/status`, { status }),
+  removeTask: (id: string) => request<{ ok: true }>('DELETE', `tasks/${id}`, {}),
   decide: (id: string, decision: 'allow' | 'reject') => request<{ ok: true }>('POST', `approvals/${id}`, { decision }),
   streamUrl: './api/stream',
-  eventsUrl: (id: string) => `./api/channels/${id}/events`,
+  eventsUrl: (kind: ThreadKind, id: string) => `./api/${kind}/${id}/events`,
 }

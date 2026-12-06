@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
-import { api, type Approval, type Channel } from '../api'
+import { api, type Approval, type ThreadKind } from '../api'
 import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
 import { useThread, type Item, type Step } from '../thread'
@@ -10,8 +10,17 @@ import { useThread, type Item, type Step } from '../thread'
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 const dayKey = (time: number) => new Date(time).toDateString()
 
-export function Chat({ channel, approvals }: { channel?: Channel; approvals: Approval[] }) {
-  const { thread, send, stop } = useThread(channel?.id)
+interface Props {
+  kind: ThreadKind
+  id?: string
+  placeholder: string
+  emptyTitle: string
+  emptyText: string
+  approvals: Approval[]
+}
+
+export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }: Props) {
+  const { thread, send, stop } = useThread(kind, id)
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
 
@@ -21,7 +30,7 @@ export function Chat({ channel, approvals }: { channel?: Channel; approvals: App
     if (element !== null && pinned.current) element.scrollTop = element.scrollHeight
   }, [thread.items, thread.streaming, thread.running, approvals.length])
 
-  useEffect(() => { pinned.current = true }, [channel?.id])
+  useEffect(() => { pinned.current = true }, [kind, id])
 
   const lastSteps = thread.items[thread.items.length - 1]
   const activeStep = lastSteps?.kind === 'steps' ? lastSteps.steps.find(s => s.status === 'running') : undefined
@@ -42,12 +51,8 @@ export function Chat({ channel, approvals }: { channel?: Channel; approvals: App
         <div className="thread">
           {empty && (
             <div className="empty">
-              <h2>{channel?.main === false ? `#${channel.name}` : 'What needs doing?'}</h2>
-              <p>
-                {channel?.main === false
-                  ? 'This channel is empty. Say what it is for, and what you want handled here.'
-                  : 'Message it like you would a person. It works on this machine and tells you when something is ready.'}
-              </p>
+              <h2>{emptyTitle}</h2>
+              <p>{emptyText}</p>
             </div>
           )}
 
@@ -83,9 +88,9 @@ export function Chat({ channel, approvals }: { channel?: Channel; approvals: App
 
       <div className="dock">
         <Composer
-          placeholder={channel?.main === false ? `Message #${channel.name}` : 'Message Duet'}
+          placeholder={placeholder}
           running={thread.running}
-          disabled={channel === undefined}
+          disabled={id === undefined}
           onSend={send}
           onStop={stop}
         />

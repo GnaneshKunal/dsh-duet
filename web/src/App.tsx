@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Laptop, ListChecks, MessageCircle, SquarePen } from 'lucide-react'
-import { ApiError, api, type Approval, type Bootstrap, type Channel } from './api'
+import { ApiError, api, type Approval, type Bootstrap, type Channel, type Task } from './api'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
 import { Chat } from './views/Chat'
@@ -26,11 +26,14 @@ export function App() {
   const [drawer, setDrawer] = useState(false)
   const [account, setAccount] = useState(false)
   const [approvals, setApprovals] = useState<Approval[]>([])
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [taskId, setTaskId] = useState<string>()
 
   // App-level updates: what is waiting on the person, across every channel.
   useEffect(() => {
     const source = new EventSource(api.streamUrl)
     source.addEventListener('approvals', event => setApprovals(JSON.parse((event as MessageEvent<string>).data) as Approval[]))
+    source.addEventListener('tasks', event => setTasks(JSON.parse((event as MessageEvent<string>).data) as Task[]))
     return () => source.close()
   }, [])
 
@@ -72,12 +75,14 @@ export function App() {
   if (failure !== undefined) return <SignedOut failure={failure} />
   if (boot === undefined) return <div className="splash"><Mark size={44} /></div>
 
+  // Tasks that are waiting on the person: an approval, or finished work to review.
+  const attention = tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
   const channels = (
     <ChannelList
       channels={boot.channels}
       activeId={channelId}
-      waiting={new Set(approvals.map(a => a.channelId))}
+      waiting={new Set(approvals.filter(a => a.taskId === undefined).map(a => a.channelId))}
       onOpen={openChannel}
       onCreate={createChannel}
       onRemove={removeChannel}
@@ -98,7 +103,7 @@ export function App() {
         <header className="topbar">
           <button className="round menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
             <MenuGlyph />
-            {approvals.some(a => a.channelId !== channelId) && <span className="badge" aria-label="Something needs you" />}
+            {approvals.some(a => a.taskId === undefined && a.channelId !== channelId) && <span className="badge" aria-label="Something needs you" />}
           </button>
           <div className="topbar-center">
             <button className="round orb" aria-label="Main thread" onClick={() => {
@@ -125,17 +130,38 @@ export function App() {
           </div>
         </header>
 
-        {tab === 'chat' && <Chat channel={channel} approvals={approvals.filter(a => a.channelId === channel?.id)} />}
-        {tab === 'tasks' && <Tasks />}
+        {tab === 'chat' && (
+          <Chat
+            kind="channels"
+            id={channel?.id}
+            placeholder={channel?.main === false ? `Message #${channel.name}` : 'Message Duet'}
+            emptyTitle={channel?.main === false ? `#${channel.name}` : 'What needs doing?'}
+            emptyText={channel?.main === false
+              ? 'This channel is empty. Say what it is for, and what you want handled here.'
+              : 'Message it like you would a person. It works on this machine and tells you when something is ready.'}
+            approvals={approvals.filter(a => a.channelId === channel?.id && a.taskId === undefined)}
+          />
+        )}
+        {tab === 'tasks' && (
+          <Tasks
+            tasks={tasks}
+            channels={boot.channels}
+            approvals={approvals}
+            channelId={channelId}
+            openId={taskId}
+            onOpen={setTaskId}
+          />
+        )}
         {tab === 'make' && <Make />}
         {tab === 'computer' && <Computer machine={boot.machine} />}
 
         <nav className="tabbar" aria-label="Sections">
           <div className="tabs">
             {TABS.map(({ id, label, icon: Icon }) => (
-              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>
+              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => { if (id === 'tasks' && tab === 'tasks') setTaskId(undefined); setTab(id) }}>
                 <Icon size={24} strokeWidth={1.8} />
                 <span>{label}</span>
+                {id === 'tasks' && attention > 0 && <span className="tab-count">{attention}</span>}
               </button>
             ))}
           </div>
