@@ -15,9 +15,11 @@ DeepSeek or any other company. It is early (`0.1.0`) and built against one dsh
 version, `0.2.3-alpha.4`.
 
 <p>
-  <img src="docs/screenshots/chat.png" width="250" alt="A channel: a question and the agent's day-by-day answer" />
-  <img src="docs/screenshots/tasks.png" width="250" alt="The Tasks tab with one task ready for review" />
-  <img src="docs/screenshots/make.png" width="250" alt="The Make tab listing a finished document" />
+  <img src="docs/screenshots/chat.png" width="190" alt="A channel: a question and the agent's day-by-day answer" />
+  <img src="docs/screenshots/channels.png" width="190" alt="The channel list: Everything and four channels" />
+  <img src="docs/screenshots/voice.png" width="190" alt="Voice mode: a listening bar above the message box, with mute and end buttons" />
+  <img src="docs/screenshots/tasks.png" width="190" alt="The Tasks tab with one task ready for review" />
+  <img src="docs/screenshots/make.png" width="190" alt="The Make tab listing a finished document" />
 </p>
 
 ## What it does
