@@ -1,10 +1,9 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import Markdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
 import { api, type Approval, type ThreadKind } from '../api'
 import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
+import { Prose } from '../components/Prose'
 import { useThread, type Item, type Step } from '../thread'
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
@@ -143,19 +142,6 @@ function Row({ item }: { item: Item }) {
     )
   }
   return <div className="bubble assistant"><Prose text={item.text} /></div>
-}
-
-function Prose({ text }: { text: string }) {
-  return (
-    <div className="prose">
-      <Markdown
-        remarkPlugins={[remarkGfm]}
-        components={{ a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer noopener" /> }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  )
 }
 
 function Steps({ steps }: { steps: Step[] }) {

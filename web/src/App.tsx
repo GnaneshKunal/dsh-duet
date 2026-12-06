@@ -152,7 +152,7 @@ export function App() {
             onOpen={setTaskId}
           />
         )}
-        {tab === 'make' && <Make />}
+        {tab === 'make' && <Make refreshKey={tasks.reduce((sum, t) => sum + t.updatedAt, 0)} />}
         {tab === 'computer' && <Computer machine={boot.machine} />}
 
         <nav className="tabbar" aria-label="Sections">

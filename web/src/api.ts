@@ -53,6 +53,15 @@ export interface Task {
   updatedAt: number
 }
 
+export interface MadeFile {
+  path: string
+  name: string
+  kind: 'doc' | 'page' | 'sheet' | 'deck' | 'pdf' | 'image' | 'data' | 'file'
+  viewable: boolean
+  size: number
+  modifiedAt: number
+}
+
 export interface Approval {
   id: string
   channelId?: string
@@ -104,6 +113,8 @@ export const api = {
   createTask: (text: string, channelId?: string) => request<{ task: Task }>('POST', 'tasks', { text, channelId, timeZone }),
   setTaskStatus: (id: string, status: 'done' | 'review') => request<{ task: Task }>('POST', `tasks/${id}/status`, { status }),
   removeTask: (id: string) => request<{ ok: true }>('DELETE', `tasks/${id}`, {}),
+  made: () => request<{ files: MadeFile[] }>('GET', 'made'),
+  madeUrl: (path: string, download = false) => `./api/made/file?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`,
   decide: (id: string, decision: 'allow' | 'reject') => request<{ ok: true }>('POST', `approvals/${id}`, { decision }),
   streamUrl: './api/stream',
   eventsUrl: (kind: ThreadKind, id: string) => `./api/${kind}/${id}/events`,

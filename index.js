@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url'
 import { createApprovals } from './src/host/approvals.js'
 import { createHostApi } from './src/host/hostapi.js'
 import { createHub } from './src/host/hub.js'
+import { createMade } from './src/host/made.js'
 import { openSse, readJson, sendJson, serveStatic } from './src/host/http.js'
 import { seedWorkspace } from './src/host/seed.js'
 import { Store, dshHome } from './src/host/store.js'
@@ -45,6 +46,7 @@ export async function apply(ctx, config = {}) {
   })
 
   const hub = createHub()
+  const made = createMade(join(workspacePath, 'made'))
 
   /** Which Duet thing owns a session, if any. */
   const ownerOf = sessionId => {
@@ -53,6 +55,12 @@ export async function apply(ctx, config = {}) {
     const task = store.taskBySession(sessionId)
     return task === undefined ? undefined : { taskId: task.id, channelId: task.channelId }
   }
+
+  /** Markdown reduced to plain words, for one-line status notes. */
+  const plain = text => text
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`#>]+/g, '')
+    .replace(/[ \t]+/g, ' ')
 
   const publicTask = t => ({
     id: t.id, title: t.title, channelId: t.channelId, status: t.status, note: t.note, createdAt: t.createdAt, updatedAt: t.updatedAt,
@@ -74,7 +82,7 @@ export async function apply(ctx, config = {}) {
         return patchTask(task.id, { note: toolLabel(event.data.name, event.data.arguments) })
       case 'assistant/message': {
         const text = textOf(event.data?.message?.content)
-        return text.length === 0 ? undefined : patchTask(task.id, { note: clip(text, 160) })
+        return text.length === 0 ? undefined : patchTask(task.id, { note: clip(plain(text), 160) })
       }
       case 'turn/end':
         return patchTask(task.id, { status: task.status === 'done' ? 'done' : 'review' })
@@ -238,6 +246,17 @@ export async function apply(ctx, config = {}) {
       if (!await store.removeTask(id)) return sendJson(res, 404, { error: 'no such task' })
       hub.broadcast('tasks', taskList())
       sendJson(res, 200, { ok: true })
+    },
+
+    'GET made': async (_req, res) => {
+      sendJson(res, 200, { files: await made.list() })
+    },
+
+    'GET made/file': async (req, res) => {
+      const params = new URL(req.url, 'http://duet.invalid').searchParams
+      if (!await made.send(res, params.get('path'), { download: params.get('download') === '1' })) {
+        sendJson(res, 404, { error: 'no such file' })
+      }
     },
 
     'GET stream': async (req, res) => {
