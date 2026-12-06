@@ -74,6 +74,13 @@ export function createHostApi({ gateway, connection, workspacePath, logger }) {
   }
 
   function failure(error) {
+    // dsh allows one writer per session across every dsh process on the machine.
+    if (/already owned by an active write handle/.test(String(error?.message))) {
+      return {
+        code: 'session-open-elsewhere',
+        message: 'This conversation is open in another dsh app on this computer (a second dsh host, the terminal app or the desktop app). Close it there, then send again.',
+      }
+    }
     try {
       const mapped = gateway.wireStream.failure(error)
       if (mapped && typeof mapped.code === 'string') return { code: mapped.code, message: String(mapped.message) }

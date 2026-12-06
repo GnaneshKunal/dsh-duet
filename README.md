@@ -252,6 +252,9 @@ and the tag then only creates the GitHub release.
   added by hand (see `src/host/seed.js`).
 - The dsh sidebar link always points at `duet/` next to the dsh page; it does
   not follow a changed `path` setting.
+- dsh allows one writer per session across all dsh processes on the machine. A
+  channel whose session is open in another dsh host or app cannot be written
+  to from Duet until it is closed there; Duet says so when a send fails.
 - Nothing is queued while offline: a message written then has to be sent again.
 - Servers loaded directly with `dsh-mcp-client`, rather than through the MCP
   manager, work for the agent but are not listed under Connectors.
