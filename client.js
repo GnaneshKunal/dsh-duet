@@ -6,7 +6,7 @@
  * factory, `require` for shared modules), so the package needs no extra build.
  */
 window.__ModuleLoader__.load({
-  id: 'dsh-duet',
+  id: '@gnanesh/dsh-duet',
   factory: (require) => {
     const module = { exports: {} }
     const { createElement: h } = require('react')

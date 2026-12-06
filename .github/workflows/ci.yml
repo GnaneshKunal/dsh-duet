@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Type-check and build the web app
+        run: cd web && npm ci && npm run build
+      - name: Check the host plugin and the dsh sidebar module parse
+        run: |
+          for file in index.js client.js src/host/*.js web/public/sw.js; do node --check "$file"; done
+      - name: Check what the npm package would contain
+        run: |
+          npm pack --dry-run --ignore-scripts --json > pack.json
+          node -e '
+            const files = require("./pack.json")[0].files.map(f => f.path)
+            for (const need of ["index.js", "client.js", "cordis.patch.yml", "web/dist/index.html", "web/dist/sw.js"]) {
+              if (!files.includes(need)) { console.error("missing from package: " + need); process.exit(1) }
+            }
+            console.log(files.length + " files")
+          '

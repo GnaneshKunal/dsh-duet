@@ -3,7 +3,7 @@
 # its API are only reachable with the same login cookie as the stock UI.
 - insert:
     - id: dsh-duet
-      name: dsh-duet
+      name: "@gnanesh/dsh-duet"
       config:
         path: /duet
         workspacePath: !!js process.env.DSH_DUET_WORKSPACE

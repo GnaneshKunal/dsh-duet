@@ -11,7 +11,7 @@ approvals, scheduling, background jobs, connectors and speech. The plugin only
 adds what dsh has no concept of: channels, a task list and the screens.
 
 This is an independent project. It is not affiliated with or endorsed by
-DeepSeek or any other company. It is early (`0.0.1`) and built against one dsh
+DeepSeek or any other company. It is early (`0.1.0`) and built against one dsh
 version, `0.2.3-alpha.4`.
 
 <p>
@@ -64,7 +64,15 @@ version, `0.2.3-alpha.4`.
 
 ## Install
 
-Build the web app, then add the plugin to a dsh profile:
+Add the plugin to a dsh profile (`web` here) from npm:
+
+    dsh plugin --profile web add @gnanesh/dsh-duet
+
+Then list it in the profile's bundles, in `~/.dsh/profiles/web/package.json`:
+
+    "dsh": { "profile": { "bundles": ["...", "@gnanesh/dsh-duet"] } }
+
+Or from a checkout, which needs the web app built first:
 
     git clone https://github.com/GnaneshKunal/dsh-duet
     cd dsh-duet/web && npm install && npm run build && cd ..
@@ -202,7 +210,7 @@ Things dsh has no concept of, and how Duet handles them:
 ## Develop
 
 A separate dsh profile keeps restarts away from the profile you use every day.
-Create one (called `duet-dev` here) that lists `dsh-duet` in its bundles, links this checkout as a
+Create one (called `duet-dev` here) that lists `@gnanesh/dsh-duet` in its bundles, links this checkout as a
 dependency, uses its own port, and points `hmr.root` at the checkout so host
 files hot-reload. Then:
 
@@ -210,6 +218,18 @@ files hot-reload. Then:
     cd web && npm run dev         # rebuilds web/dist on change
 
 Open the printed login URL once, then go to `/duet/` on that host.
+
+## Releasing
+
+Every push and pull request is built by `.github/workflows/ci.yml`. To publish
+a version, set it in `package.json`, commit, then push a matching tag:
+
+    git tag v0.1.0 && git push origin v0.1.0
+
+`.github/workflows/release.yml` checks the tag against `package.json`, builds
+the web app, publishes `@gnanesh/dsh-duet` to npm with provenance and creates
+the GitHub release. It needs a repository secret named `NPM_TOKEN` holding an
+npm automation token that may publish to the `@gnanesh` scope.
 
 ## Known limits
 

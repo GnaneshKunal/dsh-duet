@@ -1,8 +1,24 @@
 {
-  "name": "dsh-duet",
-  "version": "0.0.1",
+  "name": "@gnanesh/dsh-duet",
+  "version": "0.1.0",
   "description": "A messaging-style web app for DeepSeek Harness: channels, tasks and finished work, served at /duet by the running dsh web host.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GnaneshKunal/dsh-duet.git"
+  },
+  "homepage": "https://github.com/GnaneshKunal/dsh-duet#readme",
+  "bugs": "https://github.com/GnaneshKunal/dsh-duet/issues",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "dsh-plugin",
+    "agent",
+    "pwa"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -16,11 +32,14 @@
     "client.js",
     "src/host",
     "web/dist",
-    "cordis.patch.yml"
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
   ],
   "scripts": {
     "build": "cd web && npm run build",
-    "dev:web": "cd web && npm run dev"
+    "dev:web": "cd web && npm run dev",
+    "prepublishOnly": "cd web && npm ci && npm run build"
   },
   "engines": {
     "node": ">=22",
