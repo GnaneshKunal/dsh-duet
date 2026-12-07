@@ -105,6 +105,8 @@ Set these on the plugin's entry in the profile's `cordis.patch.yml`:
 | `workspacePath` | `~/.dsh/duet` (or `DSH_DUET_WORKSPACE`) | The folder all channels and tasks work in. |
 | `statePath` | `~/.dsh/state/duet` (or `DSH_DUET_STATE`) | Where channels, tasks and push subscriptions are kept. |
 | `voice` | `Samantha` | The macOS system voice used for spoken replies. |
+| `speechKeyFile` | `<statePath>/openrouter.key` | An OpenRouter key for the expressive cloud voice. `DUET_OPENROUTER_API_KEY` in the environment wins over it. |
+| `cloudVoices` | Qwen 3.1 Flash, then Kokoro | The cloud voices to try in order: a list of `{ model, voice, tags, instructions }`. `tags: true` means the model performs `[laughing]` and the like. |
 | `pushContact` | `mailto:duet@example.com` | Contact address sent to push services (VAPID). |
 
 Two hosts must not share one `statePath`: each keeps the state in memory and
@@ -151,10 +153,20 @@ conversation stays on screen.
 - It keeps running when you switch tabs or channels, shown as a pill at the
   top, until you end it.
 
-Spoken replies come from dsh's `textToSpeech` service when the profile has a
-working provider (add `@deepseek-ai/dsh-read-aloud-bundle`). Otherwise a Mac
-host speaks with a system voice through `say`, and as a last resort the phone
-or browser uses its own voice.
+Spoken replies try, in order:
+
+1. An expressive cloud voice through OpenRouter, when a key is set (see
+   `speechKeyFile`). The default is Qwen-Audio 3.1 TTS Flash, about $0.0003 a
+   reply, which performs delivery tags. In voice mode the agent is asked to talk
+   like a person: the odd "uhm" or "..." pause, and tags such as `[laughing]` or
+   `[sighing]` where the moment calls for one. The chat and notifications hide
+   the tags. When Qwen is refused (for example a 402 while the account is low)
+   Kokoro stands in, and a refused model is not asked again for ten minutes.
+   Only the reply's text is sent; your voice is transcribed on the computer.
+2. dsh's `textToSpeech` service, when the profile has a working provider (add
+   `@deepseek-ai/dsh-read-aloud-bundle`).
+3. On a Mac host, a system voice through `say`.
+4. As a last resort, the phone's or browser's own voice.
 
 ## Installed app and offline use
 

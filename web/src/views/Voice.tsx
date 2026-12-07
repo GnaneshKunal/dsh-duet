@@ -42,6 +42,8 @@ function sentenceEnd(text: string, from: number) {
   for (let match = ends.exec(text); match !== null; match = ends.exec(text)) {
     // "1. " is a list number or a figure, not the end of a sentence.
     if (match[0][0] === '.' && /\d/.test(text[match.index - 1] ?? '')) continue
+    // "so... yeah" is a pause inside one thought; speak it in one piece.
+    if (match[0][0] === '.' && text[match.index - 1] === '.') continue
     end = match.index + match[0].length
   }
   return end

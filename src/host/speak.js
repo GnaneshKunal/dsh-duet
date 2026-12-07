@@ -1,9 +1,11 @@
 /**
  * Turn a reply into speech for voice mode.
  *
- * First choice is dsh's own text-to-speech service. When the profile has no
- * working provider, a Mac speaks with its built-in system voice instead: the
- * audio is made on this machine and nothing is sent anywhere.
+ * First choice is an expressive cloud voice through OpenRouter, when a key is
+ * set: it performs delivery tags such as [laughing] and [sighing]. Then dsh's
+ * own text-to-speech service. When neither works, a Mac speaks with its
+ * built-in system voice: the audio is made on this machine and nothing is sent
+ * anywhere.
  */
 
 import { spawn } from 'node:child_process'
@@ -13,6 +15,29 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const RATE = 24_000
+const OPENROUTER_SPEECH = 'https://openrouter.ai/api/v1/audio/speech'
+
+/** Delivery tags the agent may write in a spoken reply. Kept in step with the voice note in index.js. */
+export const VOICE_TAGS = [
+  'laughing', 'giggles', 'sighing', 'gasp', 'clears throat',
+  'excited', 'curious', 'empathetic', 'whispers', 'tired', 'sarcastic', 'mischievously', 'serious',
+]
+const TAG = new RegExp(`\\[(?:${VOICE_TAGS.join('|')})\\]`, 'gi')
+
+/** Remove delivery tags, for voices that would read them out as words. */
+export function untagged(text) {
+  return text.replace(TAG, ' ').replace(/[ \t]{2,}/g, ' ').trim()
+}
+
+/**
+ * The cloud voices to try in order. Qwen performs the tags and follows a style
+ * note; Kokoro is plain but cheap, billed per character, and stands in when
+ * Qwen is refused (for example a 402 while the account is low).
+ */
+const DEFAULT_CLOUD = [
+  { model: 'qwen/qwen-audio-3.1-tts-flash', voice: 'Emily_v3.1', tags: true, instructions: 'Casual, warm and relaxed, like chatting with a friend. Natural pauses, a little playful.' },
+  { model: 'hexgrad/kokoro-82m', voice: 'af_heart', tags: false },
+]
 /** After a provider failure, do not ask it again for this long. */
 const RETRY_AFTER = 10 * 60_000
 
@@ -20,6 +45,9 @@ const RETRY_AFTER = 10 * 60_000
 export function speakable(text, max = 1500) {
   const plain = String(text)
     .replace(/```[\s\S]*?```/g, ' (code omitted) ')
+    // A spoken "..." is a beat of hesitation; keep it as one character so the
+    // punctuation clean-up below does not fold it into a full stop.
+    .replace(/\.{3,}/g, '…')
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
@@ -60,9 +88,57 @@ function systemVoice(text, voice, signal) {
   }).finally(() => rm(file, { force: true }))
 }
 
-export function createSpeaker({ textToSpeech, voice = 'Samantha', logger }) {
+/** Ask OpenRouter for 16-bit PCM. Throws with the status on any refusal. */
+async function openRouterVoice(text, { key, model, voice, instructions }, signal) {
+  const response = await fetch(OPENROUTER_SPEECH, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Duet' },
+    body: JSON.stringify({ model, voice, input: text, response_format: 'pcm', ...(instructions === undefined ? {} : { instructions }) }),
+    signal,
+  })
+  if (!response.ok) {
+    const body = await response.json().catch(() => undefined)
+    const error = new Error(`${model}: ${response.status} ${body?.error?.message?.slice(0, 160) ?? ''}`.trim())
+    error.status = response.status
+    throw error
+  }
+  const pcm = Buffer.from(await response.arrayBuffer())
+  if (pcm.length < 2) throw new Error(`${model}: no audio returned`)
+  const rate = Number(/rate=(\d+)/.exec(response.headers.get('content-type') ?? '')?.[1]) || RATE
+  return { pcm, rate }
+}
+
+/**
+ * `cloud.key()` gives the OpenRouter key, or undefined for none; `cloud.voices`
+ * overrides the list above.
+ */
+export function createSpeaker({ textToSpeech, voice = 'Samantha', logger, cloud }) {
   let providerDownUntil = 0
   let systemVoiceName = voice
+  /** Per cloud model: do not ask again before this time. */
+  const cloudDownUntil = new Map()
+
+  async function viaCloud(text, signal) {
+    const key = await cloud?.key()
+    if (key === undefined) return undefined
+    for (const choice of cloud.voices ?? DEFAULT_CLOUD) {
+      if (Date.now() < (cloudDownUntil.get(choice.model) ?? 0)) continue
+      const said = choice.tags ? text : untagged(text)
+      if (!/[\p{L}\p{N}]/u.test(said)) continue
+      try {
+        return { ...(await openRouterVoice(said, { key, ...choice }, signal)), source: choice.model }
+      } catch (error) {
+        if (signal.aborted) throw error
+        // A refusal (no credit, blocked model, bad key) will not pass on the
+        // next sentence either: rest that model for a while. A one-off failure
+        // only skips this sentence.
+        const refused = [401, 402, 403, 404].includes(error.status)
+        cloudDownUntil.set(choice.model, Date.now() + (refused ? RETRY_AFTER : 15_000))
+        logger.warn(`duet: cloud voice failed, trying the next (${error instanceof Error ? error.message : String(error)})`)
+      }
+    }
+    return undefined
+  }
 
   async function viaProvider(text, signal) {
     const tts = textToSpeech()
@@ -84,8 +160,11 @@ export function createSpeaker({ textToSpeech, voice = 'Samantha', logger }) {
 
   /** Returns `{ pcm, rate, source }`; `'nothing'` when there is nothing to say; undefined when this machine cannot speak. */
   async function speak(raw, signal) {
-    const text = speakable(raw)
-    if (!/[\p{L}\p{N}]/u.test(text)) return 'nothing'
+    const tagged = speakable(raw)
+    if (!/[\p{L}\p{N}]/u.test(untagged(tagged))) return 'nothing'
+    const fromCloud = await viaCloud(tagged, signal)
+    if (fromCloud !== undefined) return fromCloud
+    const text = untagged(tagged)
     const fromProvider = await viaProvider(text, signal)
     if (fromProvider !== undefined) return fromProvider
     if (process.platform !== 'darwin') return undefined

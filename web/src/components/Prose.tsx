@@ -19,6 +19,14 @@ export function workspacePath(href: string | undefined) {
   return path.length === 0 || path.split('/').includes('..') ? undefined : path
 }
 
+/** Delivery tags a voice-mode reply carries for the voice ([laughing] and so on); the speaker keeps the same list. */
+const VOICE_TAG = /[ \t]?\[(?:laughing|giggles|sighing|gasp|clears throat|excited|curious|empathetic|whispers|tired|sarcastic|mischievously|serious)\]/gi
+
+/** The text without voice tags, leaving code blocks alone. */
+export function withoutVoiceTags(text: string) {
+  return text.split(/(```[\s\S]*?(?:```|$))/).map((part, index) => (index % 2 === 1 ? part : part.replace(VOICE_TAG, ''))).join('')
+}
+
 /** Rendered markdown. Web links open in a new tab; file links open in the app; raw HTML is not rendered. */
 export function Prose({ text }: { text: string }) {
   const openFile = useContext(FileLinks)

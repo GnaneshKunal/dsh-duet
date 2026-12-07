@@ -6,7 +6,7 @@ import { api, type Approval, type ThreadKind } from '../api'
 import { isImage, shortName, splitAttachments } from '../attachments'
 import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
-import { Prose } from '../components/Prose'
+import { Prose, withoutVoiceTags } from '../components/Prose'
 import { useThread, type Item, type Step } from '../thread'
 import { VoiceMode } from '../voicemode'
 
@@ -76,7 +76,7 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
           })}
 
           {thread.streaming.length > 0 && (
-            <div className="bubble assistant streaming"><Prose text={thread.streaming} /></div>
+            <div className="bubble assistant streaming"><Prose text={withoutVoiceTags(thread.streaming)} /></div>
           )}
 
           {approvals.map(approval => <ApprovalCard key={approval.id} approval={approval} />)}
@@ -160,7 +160,7 @@ function Row({ item }: { item: Item }) {
       </div>
     )
   }
-  return <div className="bubble assistant"><Prose text={item.text} /></div>
+  return <div className="bubble assistant"><Prose text={withoutVoiceTags(item.text)} /></div>
 }
 
 function Steps({ steps }: { steps: Step[] }) {

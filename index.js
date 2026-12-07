@@ -10,11 +10,11 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createSpeaker } from './src/host/speak.js'
+import { createSpeaker, untagged } from './src/host/speak.js'
 import { ENTER_PAGE, createRemote } from './src/host/remote.js'
 import { createPush } from './src/host/push.js'
 import { createComputer } from './src/host/computer.js'
@@ -55,7 +55,24 @@ export async function apply(ctx, config = {}) {
     logger,
   })
 
-  const speaker = createSpeaker({ textToSpeech: () => ctx.get('textToSpeech'), voice: config.voice, logger })
+  // The expressive cloud voice: an OpenRouter key from the environment, or
+  // saved as a file in the state folder (kept out of the workspace, so the
+  // agent cannot read it).
+  const speechKeyFile = typeof config.speechKeyFile === 'string' ? config.speechKeyFile : join(statePath, 'openrouter.key')
+  const speaker = createSpeaker({
+    textToSpeech: () => ctx.get('textToSpeech'),
+    voice: config.voice,
+    logger,
+    cloud: {
+      key: async () => {
+        const fromEnv = process.env.DUET_OPENROUTER_API_KEY?.trim()
+        if (fromEnv) return fromEnv
+        const saved = (await readFile(speechKeyFile, 'utf8').catch(() => '')).trim()
+        return saved.length > 0 ? saved : undefined
+      },
+      voices: Array.isArray(config.cloudVoices) && config.cloudVoices.length > 0 ? config.cloudVoices : undefined,
+    },
+  })
   const MAX_UPLOAD = 25 * 1024 * 1024
   /** Routes whose body is raw bytes rather than JSON. */
   const RAW_ROUTES = new Set(['uploads', 'dictation'])
@@ -75,7 +92,7 @@ export async function apply(ctx, config = {}) {
    * only tabs in the background), also wake the phone.
    */
   function notify({ title, body, tag, target }) {
-    const note = { id: randomUUID(), title, body: clip(plain(body ?? ''), 180), tag, target, time: Date.now() }
+    const note = { id: randomUUID(), title, body: clip(untagged(plain(body ?? '')), 180), tag, target, time: Date.now() }
     if (hub.size > 0) hub.broadcast('notify', note)
     if (hub.watched) return 'shown in the open Duet page'
     pendingNotes = [...pendingNotes.filter(n => n.tag !== tag), note].slice(-5)
@@ -281,7 +298,7 @@ export async function apply(ctx, config = {}) {
   const announcedApprovals = new Set()
 
   const MAX_RULES = 4000
-  const VOICE_NOTE = 'This is a live voice conversation: the person said this out loud. Your reply appears in the chat and its opening sentences are spoken as you write them. Talk the way a person talks: plain, warm, short sentences, contractions, and start with the answer itself. For a simple question, one to three spoken sentences is the whole reply. When they ask for a list, a plan, steps or other detail, first say the gist in a sentence or two, then write the full thing in this same reply as a normal list or table: everything from the first list item on is shown but not read aloud. Never say something is on screen unless it is written in this reply, and do not put the answer in a file unless they ask for a file. No links or file paths in the spoken part. If you need tools first, say a few words such as "One sec, checking" before you use them.'
+  const VOICE_NOTE = `This is a live voice conversation: the person said this out loud. Your reply appears in the chat and its opening sentences are spoken as you write them. Talk the way a person really talks out loud, not the way people write: plain, warm, short sentences and contractions, starting with the answer itself. Sound human: the odd "hmm", "uhm", "oh!" or "okay so" where a person would say one, "..." for a beat when you are thinking, a stretched word now and then ("sooo good", "yeahhh") and the occasional restart ("it's, well, it's mostly fine"), without overdoing it: at most one or two per reply. The voice also performs these tags, written in square brackets right where the sound goes: [laughing], [giggles], [sighing], [gasp], [clears throat], and for a change of tone [excited], [curious], [empathetic], [whispers], [tired], [sarcastic], [mischievously] or [serious]. Use a tag only when the moment calls for it (a laugh at something funny, a sigh at something annoying), never in lists or written detail; the chat hides them. For a simple question, one to three spoken sentences is the whole reply. When they ask for a list, a plan, steps or other detail, first say the gist in a sentence or two, then write the full thing in this same reply as a normal list or table: everything from the first list item on is shown but not read aloud. Never say something is on screen unless it is written in this reply, and do not put the answer in a file unless they ask for a file. No links or file paths in the spoken part. If you need tools first, say a few words such as "One sec, checking" before you use them.`
 
   /**
    * Put a channel's rules in front of a message when the agent has not seen
