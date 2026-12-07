@@ -160,7 +160,7 @@ care for speed:
 |---|---|---|
 | Thinking in voice mode | Low | Reasoning effort for spoken turns: Off, Low, Medium, or the same as typed turns. A typed turn puts the session's own effort back. |
 | Pause that ends your turn | 0.6 s | How long a quiet moment must last before what you said is sent. |
-| Instant "mm" | On | Plays a short "mm" or "okay" (rendered once, then cached) as soon as you stop, while the agent thinks. |
+| Fill the silence | On | Says "lemme think", "one sec" or similar as soon as you stop, and "still on it" when the agent has been quiet for six seconds (at most twice per answer). The phrases are rendered once and cached. |
 | Turbo web search | On | Asks the agent to call Parallel's `web_search` in turbo mode (about 0.2 s). This needs `x-parallel-mcp-config: {"web_search":{"model_choice":["mode"]}}` on the Parallel MCP server in the profile. |
 
 **Voice mode.** The round button opens a bar above the message box; the
@@ -168,7 +168,8 @@ conversation stays on screen.
 
 - It detects the end of a sentence by silence and sends what you said.
 - The reply is spoken while it streams: each finished sentence is synthesized
-  at once, and the pieces play back to back. The very first piece is cut at
+  at once and streamed: each piece starts playing with its first bytes
+  (about 0.6 s), and the pieces play back to back. The very first piece is cut at
   the first comma or dash, so a short clip starts the voice sooner.
 - Voice replies are plain talk. A list that slips in is read out without its
   markers; tables and code blocks are for reading.

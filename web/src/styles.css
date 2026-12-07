@@ -527,13 +527,16 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 /* ---------- voice mode ---------- */
 
 /* The bar makes the dock taller, so the conversation ends that much higher. */
-.scroll:has(+ .dock .voice) { padding-bottom: calc(var(--safe-bottom) + 276px); }
+.scroll:has(+ .dock .voice) { padding-bottom: calc(var(--safe-bottom) + 340px); }
 .voice {
-  pointer-events: auto;
-  display: flex; align-items: center; gap: 14px;
-  max-width: 720px; margin: 0 auto 10px; padding: 10px 12px 10px 14px;
-  border-radius: 22px; background: var(--card); box-shadow: var(--lift); animation: fade 0.2s ease;
+  pointer-events: auto; position: relative;
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  max-width: 720px; margin: 0 auto 10px; padding: 14px 64px 12px;
+  animation: fade 0.2s ease;
 }
+.voice .voice-orb { width: 72px; height: 72px; box-shadow: 0 0 0 calc(var(--level) * 16px) var(--hover), var(--lift); }
+.voice .voice-status { flex: none; width: 100%; text-align: center; }
+.voice .voice-mute { position: absolute; left: 12px; top: 28px; }
 .voice-orb {
   --level: 0;
   flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
@@ -576,7 +579,7 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
   .dock { padding-bottom: 22px; }
   .scroll { padding-top: 100px; padding-bottom: 120px; }
   .scroll:has(.page) { padding-bottom: 48px; }
-  .scroll:has(+ .dock .voice) { padding-bottom: 206px; }
+  .scroll:has(+ .dock .voice) { padding-bottom: 270px; }
   .orb { width: 52px; height: 52px; }
   .orb svg { width: 28px; height: 28px; }
   .topbar { padding-top: 14px; }

@@ -34,20 +34,36 @@ const MAX_UTTERANCE_MS = 60_000
 /** Talking over the reply for this long stops it. */
 const BARGE_MS = 350
 
-/** Short sounds played the moment the person stops, so the wait is not dead air. */
-const ACKS = ['Mm.', 'Hmm.', 'Okay.', 'Mm-hm.']
-/** Rendered acknowledgements, by voice and speed, kept for the life of the page. */
-const ackCache = new Map<string, Promise<{ pcm: ArrayBuffer; rate: number } | undefined>[]>()
+/** Said the moment the person stops, so the wait is not dead air. Kept in step with the voice note in index.js. */
+const ACKS = ['Lemme think.', 'Hmm, lemme see.', 'One sec.', 'Okay, lemme check.', 'Ooh, okay. Lemme see.']
+/** Said when the agent has been quiet a while, working. */
+const STILL = ['Still on it.', 'Hang on, nearly there.', 'Mm, give me a sec.', 'Bear with me, still checking.']
 
-function acks() {
+type Clip = { pcm: ArrayBuffer; rate: number }
+/** Rendered clips, by voice, speed and text, kept for the life of the page. */
+const clipCache = new Map<string, Promise<Clip | undefined>>()
+
+function clip(text: string) {
   const { voice, speed } = voicePrefs()
-  const key = `${voice}|${speed}`
-  let clips = ackCache.get(key)
-  if (clips === undefined) {
-    clips = ACKS.map(text => api.speech(text).then(audio => (audio === undefined || audio === 'nothing' ? undefined : audio)).catch(() => undefined))
-    ackCache.set(key, clips)
+  const key = `${voice}|${speed}|${text}`
+  let found = clipCache.get(key)
+  if (found === undefined) {
+    found = api.speech(text)
+      .then(async audio => (audio === undefined || audio === 'nothing' ? undefined : { pcm: await new Response(audio.body).arrayBuffer(), rate: audio.rate }))
+      .catch(() => undefined)
+    clipCache.set(key, found)
   }
-  return clips
+  return found
+}
+
+const pick = <T,>(list: T[]) => list[Math.floor(Math.random() * list.length)]
+
+/** 16-bit little-endian PCM to samples, from any byte offset. */
+function samplesOf(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  const out = new Float32Array(bytes.byteLength >> 1)
+  for (let i = 0; i < out.length; i++) out[i] = view.getInt16(i * 2, true) / 0x8000
+  return out
 }
 
 export class VoiceSession {
@@ -68,6 +84,10 @@ export class VoiceSession {
   private bargeMs = 0
   private closed = false
   private muted = false
+  /** Short phrases queued or playing. */
+  private clipping = 0
+  /** When the last sound finished playing. */
+  private lastSound = performance.now()
   /** Quiet this long after speech means the sentence is over; from settings. */
   private endSilenceMs = voicePrefs().pause
 
@@ -88,8 +108,8 @@ export class VoiceSession {
       input.connect(tap); tap.connect(mute); mute.connect(this.context.destination)
       this.nodes = [input, tap, mute]
       this.setPhase('listening')
-      // Render the acknowledgements now, so the first one plays at once.
-      if (voicePrefs().ack) acks()
+      // Render the short phrases now, so they play at once when wanted.
+      if (voicePrefs().ack) for (const text of [...ACKS, ...STILL]) void clip(text)
     } catch (failure) {
       this.callbacks.onError(explain(failure))
       this.stop()
@@ -208,7 +228,7 @@ export class VoiceSession {
       if (signal.aborted || this.closed || audio === 'nothing') return
       if (this.phase !== 'speaking') { this.preroll = []; this.bargeMs = 0; this.setPhaseKeeping('speaking') }
       if (audio === undefined) await this.deviceVoice(text, signal)
-      else await this.play(audio.pcm, audio.rate, signal)
+      else await this.playStream(audio.body, audio.rate, signal)
     }).catch(() => {}).then(() => {
       if (signal.aborted) return
       this.waiting--
@@ -216,20 +236,39 @@ export class VoiceSession {
     })
   }
 
-  /** A short "mm" ahead of the reply, when it is ready and wanted. The microphone is off while thinking. */
+  /** "Lemme think" ahead of the reply, when wanted. The microphone is off while thinking. */
   private acknowledge() {
-    if (!voicePrefs().ack || this.context === undefined) return
-    const clips = acks()
-    const clip = clips[Math.floor(Math.random() * clips.length)]
+    if (voicePrefs().ack) this.sayClip(pick(ACKS))
+  }
+
+  /**
+   * While the agent works in silence: a short "still on it". Only when nothing
+   * is playing or waiting to play, so it never talks over the answer.
+   */
+  stillWorking() {
+    if (!voicePrefs().ack || this.closed || this.waiting > 0 || this.clipping > 0) return
+    if (performance.now() - this.lastSound < 4000) return
+    this.sayClip(pick(STILL))
+  }
+
+  /** How long nothing has been playing, in milliseconds. */
+  quietFor() {
+    return this.waiting > 0 || this.clipping > 0 ? 0 : performance.now() - this.lastSound
+  }
+
+  /** Play a short pre-rendered phrase, in turn with the reply. */
+  private sayClip(text: string) {
+    if (this.context === undefined) return
     if (this.speechAbort === undefined || this.speechAbort.signal.aborted) this.speechAbort = new AbortController()
     const signal = this.speechAbort.signal
-    // Only if it is already rendered: a late "mm" would land on top of the answer.
-    const ready = Promise.race([clip, new Promise<undefined>(resolve => setTimeout(resolve, 150, undefined))])
+    // Only if it is already rendered: a late phrase would land on top of the answer.
+    const ready = Promise.race([clip(text), new Promise<undefined>(resolve => setTimeout(resolve, 150, undefined))])
+    this.clipping++
     this.queue = this.queue.then(async () => {
       const audio = await ready
       if (audio === undefined || signal.aborted || this.closed) return
       await this.play(audio.pcm, audio.rate, signal)
-    }).catch(() => {})
+    }).catch(() => {}).then(() => { this.clipping--; this.lastSound = performance.now() })
   }
 
   /** The reply is complete; listen again once everything queued has been said. */
@@ -267,6 +306,63 @@ export class VoiceSession {
       signal.addEventListener('abort', () => { try { source.stop() } catch {} }, { once: true })
       source.start()
     })
+  }
+
+  /**
+   * Play audio while it downloads: each block is scheduled right after the
+   * last, so the voice starts with the first bytes instead of the whole clip.
+   */
+  private async playStream(body: ReadableStream<Uint8Array>, rate: number, signal: AbortSignal) {
+    const context = this.context as AudioContext
+    const reader = body.getReader()
+    const sources = new Set<AudioBufferSourceNode>()
+    const stopAll = () => { for (const source of sources) try { source.stop() } catch {} }
+    signal.addEventListener('abort', stopAll, { once: true })
+    // Blocks of at least a tenth of a second: fewer nodes, no clicks.
+    const block = Math.round(rate * 0.1) * 2
+    let pending = new Uint8Array(0)
+    let end = 0
+    const schedule = (bytes: Uint8Array) => {
+      const samples = samplesOf(bytes)
+      if (samples.length === 0) return
+      const buffer = context.createBuffer(1, samples.length, rate)
+      buffer.getChannelData(0).set(samples)
+      const source = context.createBufferSource()
+      source.buffer = buffer
+      source.connect(context.destination)
+      // A small lead on the first block, or when the download fell behind.
+      const start = Math.max(end, context.currentTime + 0.04)
+      source.start(start)
+      end = start + buffer.duration
+      sources.add(source)
+      source.onended = () => sources.delete(source)
+    }
+    try {
+      for (;;) {
+        const { value, done } = await reader.read()
+        if (signal.aborted) { void reader.cancel().catch(() => {}); return }
+        if (done) break
+        const joined = new Uint8Array(pending.length + value.length)
+        joined.set(pending); joined.set(value, pending.length)
+        pending = joined
+        if (pending.length >= block) {
+          const even = pending.length & ~1
+          schedule(pending.subarray(0, even))
+          pending = pending.slice(even)
+        }
+      }
+    } catch {
+      if (signal.aborted) return
+    }
+    if (pending.length >= 2) schedule(pending.subarray(0, pending.length & ~1))
+    // Resolve once the last block has played, or at once when stopped.
+    await new Promise<void>(resolve => {
+      const left = end - context.currentTime
+      if (left <= 0 || signal.aborted) return resolve()
+      const timer = setTimeout(resolve, left * 1000)
+      signal.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+    })
+    this.lastSound = performance.now()
   }
 
   /** The phone's or browser's own voice, when the computer has none. */

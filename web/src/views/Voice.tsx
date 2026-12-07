@@ -111,6 +111,22 @@ export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
     pending.current = undefined
   }
 
+  // While the agent works quietly (a search, a long think), say so now and
+  // then instead of leaving dead air: at most twice for one answer.
+  useEffect(() => {
+    let said = 0
+    let following: object | undefined
+    const timer = setInterval(() => {
+      const wait = pending.current
+      if (wait === undefined) return
+      if (wait !== following) { following = wait; said = 0 }
+      if (said >= 2 || (session.current?.quietFor() ?? 0) < 6000) return
+      session.current?.stillWorking()
+      said++
+    }, 1000)
+    return () => clearInterval(timer)
+  }, [])
+
   // Speak the answer while it is being written: every finished sentence goes
   // to the voice as soon as it appears.
   useEffect(() => {
@@ -177,17 +193,17 @@ export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
   )
   const endButton = <button className="voice-end" aria-label="End voice mode" onClick={onClose}><X size={20} /></button>
 
-  // With the conversation open: a bar above the message box.
+  // With the conversation open: the circle in the middle above the message
+  // box, which ends voice mode from its own voice button.
   if (slot !== null) {
     return createPortal(
       <div className="voice" role="group" aria-label="Voice mode">
-        {orbButton(30)}
+        {muteButton}
+        {orbButton(34)}
         <div className="voice-status" role="status" aria-live="polite">
           <b>{label}</b>
           <span>{hint}</span>
         </div>
-        {muteButton}
-        {endButton}
       </div>,
       slot,
     )

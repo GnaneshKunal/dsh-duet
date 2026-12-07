@@ -502,8 +502,8 @@ function VoiceRows() {
         </div>
       </div>
       <OnOffRow
-        label="Instant “mm”"
-        hint="A short “mm” or “okay” the moment you stop talking, while it thinks."
+        label="Fill the silence"
+        hint="Says “lemme think” the moment you stop, and “still on it” during long searches."
         on={prefs.ack}
         onChange={ack => change({ ack })}
       />

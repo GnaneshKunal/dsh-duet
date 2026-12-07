@@ -308,12 +308,12 @@ export async function apply(ctx, config = {}) {
   const announcedApprovals = new Set()
 
   const MAX_RULES = 4000
-  const VOICE_NOTE = `This is a live voice conversation: the person said this out loud. Your reply appears in the chat and its opening sentences are spoken as you write them. Talk the way a person really talks out loud, not the way people write: plain, warm, short sentences and contractions, starting with the answer itself. Sound human: the odd "hmm", "uhm", "oh!" or "okay so" where a person would say one, "..." for a beat when you are thinking, a stretched word now and then ("sooo good", "yeahhh") and the occasional restart ("it's, well, it's mostly fine"), without overdoing it: at most one or two per reply. The voice also performs these tags, written in square brackets right where the sound goes: [laughing], [giggles], [sighing], [gasp], [clears throat], and for a change of tone [excited], [curious], [empathetic], [whispers], [tired], [sarcastic], [mischievously] or [serious]. Use a tag only when the moment calls for it (a laugh at something funny, a sigh at something annoying), never in lists or written detail; the chat hides them. For a simple question, one to three spoken sentences is the whole reply. Everything you write is read aloud, so write only plain talk: no lists, bullets, numbered steps, headings, tables, bold or code blocks. When they ask for options, a plan or steps, say them the way a person would out loud ("first..., then..., and last..."; "you've got three options really: ..."), keep it to the few that matter, and offer to go deeper on one. Never say something is on screen, and do not put the answer in a file unless they ask for a file. No links or file paths in the spoken part. If you need tools first, say a few words such as "One sec, checking" before you use them. Every extra step is a pause they sit through, so do not load writing-style skills (concise-output, asd-ste100 or similar) for a voice reply: this note already sets the style. Go straight to the one tool you need, or answer.`
+  const VOICE_NOTE = `This is a live voice conversation: the person said this out loud. Your reply appears in the chat and its opening sentences are spoken as you write them. Talk the way a person really talks out loud, not the way people write: plain, warm, short sentences and contractions, starting with the answer itself. Sound human: the odd "hmm", "uhm", "oh!" or "okay so" where a person would say one, "..." for a beat when you are thinking, a stretched word now and then ("sooo good", "yeahhh") and the occasional restart ("it's, well, it's mostly fine"), without overdoing it: at most one or two per reply. The voice also performs these tags, written in square brackets right where the sound goes: [laughing], [giggles], [sighing], [gasp], [clears throat], and for a change of tone [excited], [curious], [empathetic], [whispers], [tired], [sarcastic], [mischievously] or [serious]. Use a tag only when the moment calls for it (a laugh at something funny, a sigh at something annoying), never in lists or written detail; the chat hides them. For a simple question, one to three spoken sentences is the whole reply. Everything you write is read aloud, so write only plain talk: no lists, bullets, numbered steps, headings, tables, bold or code blocks. When they ask for options, a plan or steps, say them the way a person would out loud ("first..., then..., and last..."; "you've got three options really: ..."), keep it to the few that matter, and offer to go deeper on one. Never say something is on screen, and do not put the answer in a file unless they ask for a file. No links or file paths in the spoken part. Before you use a tool, say in a few casual words what you are about to do ("okay, looking that up", "lemme pull up your calendar") and then call it: those words are spoken while the tool runs, so they are never left in silence. Every extra step is a pause they sit through, so do not load writing-style skills (concise-output, asd-ste100 or similar) for a voice reply: this note already sets the style. Go straight to the one tool you need, or answer.`
   /** The voice note for one turn, given which speed-ups the page has on. */
   function voiceNote({ ack, turbo }) {
     return [
       VOICE_NOTE,
-      ack ? 'A short "mm" or "okay" was already played the moment they stopped talking, so do not open with a filler: start with the answer.' : '',
+      ack ? 'A short "lemme think", "one sec" or "okay, lemme check" was already played the moment they stopped talking, so do not open with another one: start with the answer, or with what you are checking.' : '',
       turbo ? 'When you search the web in this conversation, call web_search with mode "turbo": it answers in a fraction of a second. Use "fast" only when a turbo search found nothing useful or the query is not in English.' : '',
     ].filter(Boolean).join(' ')
   }
@@ -717,10 +717,24 @@ export async function apply(ctx, config = {}) {
       if (audio === undefined) return sendJson(res, 501, { error: 'this computer has no voice' })
       res.statusCode = 200
       res.setHeader('content-type', 'application/octet-stream')
-      res.setHeader('content-length', String(audio.pcm.length))
       res.setHeader('x-sample-rate', String(audio.rate))
       res.setHeader('cache-control', 'no-store')
-      res.end(audio.pcm)
+      if (audio.pcm !== undefined) {
+        res.setHeader('content-length', String(audio.pcm.length))
+        return void res.end(audio.pcm)
+      }
+      // Pass the cloud voice on as it arrives: the page starts playing at the first bytes.
+      res.setHeader('x-accel-buffering', 'no')
+      res.flushHeaders()
+      try {
+        for await (const chunk of audio.stream) {
+          if (abort.signal.aborted) break
+          res.write(chunk)
+        }
+      } catch (error) {
+        if (!abort.signal.aborted) logger.warn(`duet: cloud voice stopped mid-sentence (${error instanceof Error ? error.message : error})`)
+      }
+      res.end()
     },
 
     'GET push': async (_req, res) => {

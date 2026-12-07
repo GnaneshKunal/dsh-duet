@@ -13,6 +13,8 @@ interface Props {
   onSend: (text: string, options?: { mode?: SendMode }) => void
   onStop: () => void
   onVoice?: () => void
+  /** Voice mode is on in this conversation: the voice button ends it. */
+  voiceOn?: boolean
 }
 
 interface Attachment {
@@ -26,7 +28,7 @@ interface Attachment {
 }
 
 const MAX_BYTES = 25 * 1024 * 1024
-export function Composer({ placeholder, running, disabled, onSend, onStop, onVoice }: Props) {
+export function Composer({ placeholder, running, disabled, onSend, onStop, onVoice, voiceOn = false }: Props) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
   const area = useRef<HTMLTextAreaElement>(null)
@@ -163,6 +165,8 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
         )}
         {canSend || files.length > 0 ? (
           <button className="composer-go" aria-label="Send" disabled={!canSend} onClick={submit}><ArrowUp size={22} strokeWidth={2.2} /></button>
+        ) : voiceOn ? (
+          <button className="composer-go live" aria-label="End voice mode" title="End voice mode" onClick={onVoice}><X size={22} strokeWidth={2.2} /></button>
         ) : running ? (
           <button className="composer-go" aria-label="Stop" onClick={onStop}><Square size={16} fill="currentColor" /></button>
         ) : (

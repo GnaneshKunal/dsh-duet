@@ -88,7 +88,12 @@ function systemVoice(text, voice, signal, speed = 1) {
   }).finally(() => rm(file, { force: true }))
 }
 
-/** Ask OpenRouter for 16-bit PCM. Throws with the status on any refusal. */
+/**
+ * Ask OpenRouter for 16-bit PCM. Throws with the status on any refusal.
+ * OpenRouter sends the audio as it is made (first sound in about 0.6 s, then
+ * faster than it plays), so the result carries the open stream rather than
+ * waiting for the whole clip.
+ */
 async function openRouterVoice(text, { key, model, voice, instructions, speed }, signal) {
   const response = await fetch(OPENROUTER_SPEECH, {
     method: 'POST',
@@ -102,10 +107,22 @@ async function openRouterVoice(text, { key, model, voice, instructions, speed },
     error.status = response.status
     throw error
   }
-  const pcm = Buffer.from(await response.arrayBuffer())
-  if (pcm.length < 2) throw new Error(`${model}: no audio returned`)
   const rate = Number(/rate=(\d+)/.exec(response.headers.get('content-type') ?? '')?.[1]) || RATE
-  return { pcm, rate }
+  if (response.body === null) throw new Error(`${model}: no audio returned`)
+  // Wait for the first sound, so an empty answer can still fall through to the next voice.
+  const reader = response.body.getReader()
+  let first = await reader.read()
+  while (!first.done && first.value.length === 0) first = await reader.read()
+  if (first.done) throw new Error(`${model}: no audio returned`)
+  async function* stream() {
+    try {
+      yield Buffer.from(first.value)
+      for (let next = await reader.read(); !next.done; next = await reader.read()) yield Buffer.from(next.value)
+    } finally {
+      reader.releaseLock()
+    }
+  }
+  return { stream: stream(), rate }
 }
 
 /**
@@ -160,7 +177,11 @@ export function createSpeaker({ textToSpeech, voice = 'Samantha', logger, cloud 
     }
   }
 
-  /** Returns `{ pcm, rate, source }`; `'nothing'` when there is nothing to say; undefined when this machine cannot speak. */
+  /**
+   * Returns `{ rate, source }` with either `stream`, audio as it arrives, or
+   * `pcm`, the whole clip; `'nothing'` when there is nothing to say; undefined
+   * when this machine cannot speak.
+   */
   async function speak(raw, signal, wish = {}) {
     const tagged = speakable(raw)
     if (!/[\p{L}\p{N}]/u.test(untagged(tagged))) return 'nothing'

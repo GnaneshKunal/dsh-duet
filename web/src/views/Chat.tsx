@@ -101,6 +101,7 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
           onSend={send}
           onStop={stop}
           onVoice={() => { if (id !== undefined) voiceMode.toggle({ kind, id }) }}
+          voiceOn={voice}
         />
       </div>
     </>

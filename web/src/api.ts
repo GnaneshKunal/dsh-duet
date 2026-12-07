@@ -247,8 +247,9 @@ export const api = {
       signal,
     })
     if (response.status === 204) return 'nothing' as const
-    if (response.status !== 200) return undefined
-    return { pcm: await response.arrayBuffer(), rate: Number(response.headers.get('x-sample-rate')) || 24000 }
+    if (response.status !== 200 || response.body === null) return undefined
+    // The body is the voice as it is made: play it while it arrives.
+    return { body: response.body, rate: Number(response.headers.get('x-sample-rate')) || 24000 }
   },
   computer: () => request<ComputerState>('GET', 'computer'),
   jobOutput: (id: string) => request<{ text: string; truncated: boolean; status: Job['status'] }>('GET', `jobs/${encodeURIComponent(id)}/output`),
