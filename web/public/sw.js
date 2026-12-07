@@ -33,7 +33,7 @@ async function saveAll() {
 }
 
 self.addEventListener('activate', event => event.waitUntil((async () => {
-  for (const name of await caches.keys()) if (name.startsWith('duet-') && name !== SHELL && name !== ASSETS) await caches.delete(name)
+  for (const name of await caches.keys()) if (name.startsWith('duet-') && name !== SHELL && name !== ASSETS && name !== 'duet-intent') await caches.delete(name)
   await self.clients.claim()
 })()))
 
@@ -109,6 +109,10 @@ self.addEventListener('push', event => {
     // A push must always show something, or the browser revokes the permission.
     if (notes.length === 0) notes = [{ title: 'Duet', body: 'Something is ready. Open Duet to see it.', tag: 'duet' }]
     await Promise.all(notes.map(show))
+    // The Home Screen icon shows how many notifications are waiting; the page
+    // sets the real count when it opens.
+    const shown = await self.registration.getNotifications().catch(() => [])
+    await self.navigator.setAppBadge?.(Math.max(shown.length, notes.length)).catch(() => {})
   })())
 })
 
@@ -120,6 +124,12 @@ self.addEventListener('notificationclick', event => {
   event.notification.close()
   const target = event.notification.data?.target
   event.waitUntil((async () => {
+    // iOS may hand the message below to a page that is still waking up and
+    // lose it, so also leave the target where the page looks when it shows.
+    if (target !== undefined) {
+      const cache = await caches.open('duet-intent')
+      await cache.put('intent', new Response(JSON.stringify({ target, at: Date.now() }), { headers: { 'content-type': 'application/json' } }))
+    }
     const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
     const page = pages.find(client => new URL(client.url).pathname.startsWith(new URL(self.registration.scope).pathname))
     if (page !== undefined) {

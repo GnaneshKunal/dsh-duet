@@ -3,6 +3,7 @@ import { ArrowUp, AudioLines, Check, FileText, Mic, Plus, Square, X } from 'luci
 import { useDictation } from '../dictation'
 import { api, type SendMode } from '../api'
 import { sendMode } from '../sendmode'
+import { haptic } from '../native'
 import { withAttachments } from '../attachments'
 
 interface Props {
@@ -76,6 +77,7 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
 
   function submit() {
     if (!canSend || disabled) return
+    haptic()
     // The choice from the account menu only means something while a turn is running.
     onSend(withAttachments(text.trim(), ready.map(f => f.path as string)), running ? { mode: sendMode() } : undefined)
     for (const file of files) if (file.preview !== undefined) URL.revokeObjectURL(file.preview)

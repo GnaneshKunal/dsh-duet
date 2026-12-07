@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { keepAwake } from '../native'
 import { createPortal } from 'react-dom'
 import { Mic, MicOff, X } from 'lucide-react'
 import type { ThreadKind } from '../api'
@@ -62,6 +63,9 @@ export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
   const pending = useRef<{ from: number; ran: boolean; said: number[] } | undefined>(undefined)
   const latest = useRef({ thread, send, stop })
   latest.current = { thread, send, stop }
+
+  // A hands-free conversation should not let the screen lock mid-sentence.
+  useEffect(() => keepAwake(), [])
 
   useEffect(() => {
     const voice = new VoiceSession({

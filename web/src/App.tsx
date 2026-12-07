@@ -11,6 +11,7 @@ import { Voice } from './views/Voice'
 import { forgetAll, keepStorage, recall, remember } from './cache'
 import { VoiceMode, type VoiceTarget } from './voicemode'
 import { SEND_MODES, sendMode, setSendMode } from './sendmode'
+import { claimIntent, haptic, setBadge, transition } from './native'
 import { Tasks } from './views/Tasks'
 import { Make, Viewer, fileFromPath } from './views/Make'
 import { FileLinks } from './components/Prose'
@@ -25,6 +26,7 @@ const TABS = [
 ] as const
 
 const LAST_CHANNEL = 'duet:last-channel'
+const ORDER: Tab[] = ['chat', 'tasks', 'make', 'computer']
 const SEEN = 'duet:seen'
 
 /** True while the host cannot be reached; the page then shows what it saved. */
@@ -71,13 +73,30 @@ export function App() {
 
   const notifications = useNotifications()
 
-  /** Open the thread a notification points at. */
+  /** Open the thread a notification points at, clearing whatever covers it. */
   const openTarget = useCallback((target?: Note['target']) => {
     if (target === undefined) return
-    if (target.kind === 'task') { setTaskId(target.id); setTab('tasks'); return }
-    setChannelId(target.id)
-    setTab('chat')
+    transition(() => {
+      setLinked(undefined)
+      setDrawer(false)
+      setSheet(false)
+      setAccount(false)
+      if (target.kind === 'task') { setTaskId(target.id); setTab('tasks'); return }
+      setChannelId(target.id)
+      localStorage.setItem(LAST_CHANNEL, target.id)
+      setTab('chat')
+    })
   }, [])
+
+  // The service worker also saves a tapped notification's target, for when
+  // its message reaches a page that iOS was still waking up.
+  useEffect(() => {
+    const check = () => { if (!document.hidden) void claimIntent().then(openTarget) }
+    check()
+    document.addEventListener('visibilitychange', check)
+    window.addEventListener('focus', check)
+    return () => { document.removeEventListener('visibilitychange', check); window.removeEventListener('focus', check) }
+  }, [openTarget])
 
   // A tapped notification: either this page was opened with a target, or the
   // service worker points an already open page at it.
@@ -174,11 +193,21 @@ export function App() {
     })
   }, [watching?.id, watching?.lastAt])
 
+  // The Home Screen icon counts unread channels and tasks waiting on the person.
+  const unreadCount = channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).length
+  const waitingCount = tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
+    + approvals.filter(a => a.taskId === undefined).length
+  useEffect(() => { setBadge(unreadCount + waitingCount) }, [unreadCount, waitingCount])
+
   const openChannel = useCallback((id: string) => {
-    setChannelId(id)
-    localStorage.setItem(LAST_CHANNEL, id)
-    setTab('chat')
-    setDrawer(false)
+    haptic()
+    transition(() => {
+      setChannelId(id)
+      localStorage.setItem(LAST_CHANNEL, id)
+      setTab('chat')
+      setLinked(undefined)
+      setDrawer(false)
+    })
   }, [])
 
   const createChannel = useCallback(async (name: string) => {
@@ -204,9 +233,14 @@ export function App() {
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
   const unread = new Set(channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).map(c => c.id))
   const go = (id: Tab) => {
-    if (id === 'tasks' && tab === 'tasks') setTaskId(undefined)
-    setLinked(undefined)
-    setTab(id)
+    haptic()
+    const from = ORDER.indexOf(tab)
+    const to = ORDER.indexOf(id)
+    transition(() => {
+      if (id === 'tasks' && tab === 'tasks') setTaskId(undefined)
+      setLinked(undefined)
+      setTab(id)
+    }, to > from ? 'forward' : to < from ? 'back' : 'fade')
   }
   const channelList = (sections?: ReactNode) => (
     <ChannelList

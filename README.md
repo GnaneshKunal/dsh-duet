@@ -50,6 +50,11 @@ version, `0.2.3-alpha.4`.
   it is still writing, and listens again.
 - **Phone.** Installable to the home screen, with touch gestures,
   notifications and a QR code for signing in over Tailscale.
+- **Feels like an app.** Sections slide in the direction you move and
+  channels fade in (view transitions), taps give a haptic tick on iOS 18+,
+  the Home Screen icon shows a count of unread channels and waiting tasks,
+  the screen stays on during voice mode, and tapping a notification opens the
+  channel or task it is about.
 - **Offline-friendly.** The app and your recent conversations are kept on the
   device, so it opens at once and still opens when the computer is unreachable.
 - **A way in from dsh.** The stock dsh app gets a Duet link at the foot of its

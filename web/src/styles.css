@@ -572,3 +572,27 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
   .orb svg { width: 28px; height: 28px; }
   .topbar { padding-top: 14px; }
 }
+
+/* ---------- moving between sections ---------- */
+
+/* Only the page moves; the bars around it stay where they are. */
+.stage > .scroll { view-transition-name: page; }
+.topbar { view-transition-name: topbar; }
+.tabbar { view-transition-name: tabbar; }
+.sidebar { view-transition-name: sidebar; }
+.stage > .dock { view-transition-name: dock; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(page) { animation-duration: 0.28s; }
+::view-transition-old(page), ::view-transition-new(page) { animation-duration: 0.28s; animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-nav='forward']::view-transition-old(page) { animation-name: page-out-left; }
+:root[data-nav='forward']::view-transition-new(page) { animation-name: page-in-right; }
+:root[data-nav='back']::view-transition-old(page) { animation-name: page-out-right; }
+:root[data-nav='back']::view-transition-new(page) { animation-name: page-in-left; }
+:root[data-nav='fade']::view-transition-old(page) { animation-name: page-fade-out; animation-duration: 0.16s; }
+:root[data-nav='fade']::view-transition-new(page) { animation-name: page-rise; }
+@keyframes page-out-left { to { transform: translateX(-12%); opacity: 0; } }
+@keyframes page-in-right { from { transform: translateX(16%); opacity: 0; } }
+@keyframes page-out-right { to { transform: translateX(12%); opacity: 0; } }
+@keyframes page-in-left { from { transform: translateX(-16%); opacity: 0; } }
+@keyframes page-fade-out { to { opacity: 0; } }
+@keyframes page-rise { from { transform: translateY(10px); opacity: 0; } }

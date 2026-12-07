@@ -1,3 +1,4 @@
+import { haptic } from '../native'
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
 import { FileText } from 'lucide-react'
@@ -111,6 +112,7 @@ function ApprovalCard({ approval }: { approval: Approval }) {
   const [error, setError] = useState<string>()
 
   async function decide(decision: 'allow' | 'reject') {
+    haptic()
     setBusy(decision)
     setError(undefined)
     try {
