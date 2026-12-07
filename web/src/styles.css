@@ -558,3 +558,21 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 .voice-pill-text b { font-size: 14px; font-weight: 600; }
 .voice-pill-text span { color: var(--soft); font-size: 12px; max-width: 34vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stage:has(.voice-pill) .scroll { padding-top: calc(var(--safe-top) + 180px); }
+
+/* ---------- wide screens ---------- */
+
+/* The sections move into the sidebar, so the bottom holds only the message box. */
+.side-tabs { display: none; }
+.side-count { margin-left: auto; flex: none; min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--green); color: var(--card); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+@media (min-width: 900px) {
+  .side-tabs { display: grid; gap: 2px; padding-bottom: 8px; margin-bottom: 4px; border-bottom: 0.5px solid var(--line); }
+  .tabbar { display: none; }
+  .dock { padding-bottom: 22px; }
+  .scroll { padding-top: 100px; padding-bottom: 120px; }
+  .scroll:has(.page) { padding-bottom: 48px; }
+  .scroll:has(+ .dock .send-mode) { padding-bottom: 160px; }
+  .scroll:has(+ .dock .voice) { padding-bottom: 206px; }
+  .orb { width: 52px; height: 52px; }
+  .orb svg { width: 28px; height: 28px; }
+  .topbar { padding-top: 14px; }
+}

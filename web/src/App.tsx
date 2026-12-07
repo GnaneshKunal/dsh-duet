@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Laptop, ListChecks, MessageCircle, SlidersHorizontal, SquarePen } from 'lucide-react'
 import { ApiError, api, type Approval, type Bootstrap, type Channel, type Note, type Task } from './api'
 import { showNote, useNotifications, type NotifyState } from './notify'
@@ -194,7 +194,12 @@ export function App() {
   const attention = scopedTasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
   const unread = new Set(channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).map(c => c.id))
-  const channelList = (
+  const go = (id: Tab) => {
+    if (id === 'tasks' && tab === 'tasks') setTaskId(undefined)
+    setLinked(undefined)
+    setTab(id)
+  }
+  const channelList = (sections?: ReactNode) => (
     <ChannelList
       channels={channels}
       unread={unread}
@@ -203,14 +208,27 @@ export function App() {
       onOpen={openChannel}
       onCreate={createChannel}
       onRemove={removeChannel}
+      sections={sections}
     />
+  )
+  // On a wide screen the sections sit in the sidebar and the bottom bar goes away.
+  const sideTabs = (
+    <nav className="side-tabs" aria-label="Sections">
+      {[...TABS, { id: 'computer', label: 'Computer', icon: Laptop } as const].map(({ id, label, icon: Icon }) => (
+        <button key={id} className="channel" aria-current={tab === id && linked === undefined ? 'page' : undefined} onClick={() => go(id)}>
+          <span className="channel-icon"><Icon size={18} strokeWidth={1.8} /></span>
+          <span className="channel-name">{label}</span>
+          {id === 'tasks' && attention > 0 && <span className="side-count">{attention}</span>}
+        </button>
+      ))}
+    </nav>
   )
 
   return (
     <div className="app">
-      <aside className="sidebar">{channelList}</aside>
+      <aside className="sidebar">{channelList(sideTabs)}</aside>
 
-      <Drawer open={drawer} onOpenChange={setDrawer}>{channelList}</Drawer>
+      <Drawer open={drawer} onOpenChange={setDrawer}>{channelList()}</Drawer>
 
       {sheet && channel !== undefined && <ChannelSheet key={channel.id} channel={channel} onClose={() => setSheet(false)} />}
 
@@ -309,7 +327,7 @@ export function App() {
         <nav className="tabbar" aria-label="Sections">
           <div className="tabs">
             {TABS.map(({ id, label, icon: Icon }) => (
-              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => { if (id === 'tasks' && tab === 'tasks') setTaskId(undefined); setLinked(undefined); setTab(id) }}>
+              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
                 <Icon size={24} strokeWidth={1.8} />
                 <span>{label}</span>
                 {id === 'tasks' && attention > 0 && <span className="tab-count">{attention}</span>}
@@ -320,7 +338,7 @@ export function App() {
             className="round computer"
             aria-label="Computer"
             aria-current={tab === 'computer' ? 'page' : undefined}
-            onClick={() => { setLinked(undefined); setTab('computer') }}
+            onClick={() => go('computer')}
           >
             <Laptop size={26} strokeWidth={1.8} />
           </button>

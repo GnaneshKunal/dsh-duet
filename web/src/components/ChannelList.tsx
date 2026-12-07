@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { Hash, Plus, Trash2 } from 'lucide-react'
 import type { Channel } from '../api'
 import { Dots, Mark } from './Glyphs'
@@ -13,9 +13,11 @@ interface Props {
   onOpen: (id: string) => void
   onCreate: (name: string) => Promise<void>
   onRemove: (channel: Channel) => Promise<void>
+  /** Shown under the name: the section buttons in the desktop sidebar. */
+  sections?: ReactNode
 }
 
-export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCreate, onRemove }: Props) {
+export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCreate, onRemove, sections }: Props) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -53,6 +55,7 @@ export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCre
   return (
     <div className="channels">
       <div className="channels-brand"><Mark size={26} /><span>Duet</span></div>
+      {sections}
 
       {main !== undefined && (
         <button className="channel" aria-current={activeId === main.id ? 'page' : undefined} onClick={() => onOpen(main.id)}>
