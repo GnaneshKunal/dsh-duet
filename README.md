@@ -176,7 +176,13 @@ With permission, a hidden page shows a notification for a finished reply, a
 finished task or an approval request. Each open page tells the host whether it
 is on screen; when none is (no page open, or only tabs in the background), the
 host also sends a Web Push, so a Duet tab left open on the desktop does not
-keep the phone quiet. The push carries no content; the service worker fetches the
+keep the phone quiet.
+
+The agent can also send a notification itself with its `notify_user` tool.
+The seeded `AGENTS.md` tells it to do so when a reminder or scheduled
+instruction fires, so a routine that runs in a channel reaches the phone with
+the reminder text. When it does, the usual "reply finished" notification for
+that turn is skipped. The push carries no content; the service worker fetches the
 text from your own host with the login cookie. Push needs HTTPS or localhost.
 
 ## How it is built
@@ -201,7 +207,7 @@ text from your own host with the login cookie. Push needs HTTPS or localhost.
 | Dictation, voice input | The `speech` Remote |
 | Spoken replies | The `textToSpeech` service |
 | Memory, persona | Instructions files in the shared workspace |
-| Starting tasks and channels from chat | Two agent tools the plugin registers, `start_task` and `create_channel` |
+| Starting tasks and channels from chat, notifying you | Three agent tools the plugin registers: `start_task`, `create_channel` and `notify_user` |
 
 Things dsh has no concept of, and how Duet handles them:
 

@@ -20,7 +20,17 @@ const DESCRIPTION = [
 
 export const CHANNEL_TOOL = 'create_channel'
 
-export async function registerTaskTool(ctx, { isChannelSession, startTask, createChannel }) {
+export const NOTIFY_TOOL = 'notify_user'
+
+const NOTIFY_DESCRIPTION = [
+  'Send the person a notification on their phone and computer, even when Duet is closed.',
+  'ALWAYS call it when a reminder or scheduled instruction fires (the message came from the scheduler, not from the person), with the reminder itself as the message.',
+  'Also call it when something they asked to be told about happens, or when you need them and they may not be looking.',
+  'Do not call it for an ordinary reply to a message the person just sent: they already get one for that.',
+  'Write the message as the notification text: one or two short sentences, the point first.',
+].join(' ')
+
+export async function registerTaskTool(ctx, { isChannelSession, startTask, createChannel, alert }) {
   const [{ defineTool }, { AgentToolRegistry }] = await Promise.all([
     hostImport('@deepseek-ai/dsh-tools'),
     hostImport('@deepseek-ai/dsh-tools/pipeline'),
@@ -32,7 +42,7 @@ export async function registerTaskTool(ctx, { isChannelSession, startTask, creat
   const sync = agent => {
     const sessionId = agent?.session?.id
     if (typeof sessionId !== 'string') return
-    registry.set(agent, isChannelSession(sessionId) ? [TOOL_NAME, CHANNEL_TOOL] : [])
+    registry.set(agent, isChannelSession(sessionId) ? [TOOL_NAME, CHANNEL_TOOL, NOTIFY_TOOL] : [])
   }
 
   ctx.effect(() => registry.register(defineTool({
@@ -81,6 +91,30 @@ export async function registerTaskTool(ctx, { isChannelSession, startTask, creat
       return `Created channel #${result.channel.name}.${first.length > 0 ? ' It has started on the first message.' : ''} Tell the person it is in their channel list.`
     },
   })), 'duet: create_channel tool')
+
+  ctx.effect(() => registry.register(defineTool({
+    name: NOTIFY_TOOL,
+    description: NOTIFY_DESCRIPTION,
+    parameters: {
+      message: { type: 'string', required: true, description: 'The notification text: one or two short sentences, the point first.' },
+      title: { type: 'string', description: 'Optional short title. Defaults to the channel name.' },
+    },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    },
+    async execute(args, exec) {
+      const sessionId = exec.agent?.session?.id
+      if (typeof sessionId !== 'string' || !isChannelSession(sessionId)) {
+        throw new Error(`${NOTIFY_TOOL} is only available in a Duet channel`)
+      }
+      const message = String(args.message ?? '').trim()
+      if (message.length === 0) throw new Error('message must not be empty')
+      const title = typeof args.title === 'string' && args.title.trim().length > 0 ? args.title.trim().slice(0, 80) : undefined
+      const reached = alert({ sessionId, title, message })
+      return `Notification sent (${reached}). Do not repeat it in a second notification.`
+    },
+  })), 'duet: notify_user tool')
 
   ctx.effect(() => ctx.tools.include(registry), 'duet: task tool registry')
   ctx.on('agent/created', ({ agent }) => { sync(agent) })

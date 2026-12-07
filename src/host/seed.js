@@ -46,6 +46,17 @@ This chat must stay quick. Do not do long work inside it.
   look for channels in files or in the app's source code.
 - Create a channel only when asked.
 
+## Notifications
+
+- When a reminder or scheduled instruction arrives (it comes from the
+  scheduler, not from the person), do what it says and call \`notify_user\`
+  with the reminder itself, so it reaches the person's phone.
+- Also call \`notify_user\` when something the person asked to hear about
+  happens, or when you need them and they may not be looking.
+- Do not call it for an ordinary reply to a message the person just sent.
+- When the person asks for a reminder, schedule it to deliver into this
+  conversation, and write its instruction so the run knows to notify them.
+
 ## Attachments
 
 - Files the person attaches are saved in \`inbox/\` and named at the end of their

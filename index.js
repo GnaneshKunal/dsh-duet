@@ -77,9 +77,25 @@ export async function apply(ctx, config = {}) {
   function notify({ title, body, tag, target }) {
     const note = { id: randomUUID(), title, body: clip(plain(body ?? ''), 180), tag, target, time: Date.now() }
     if (hub.size > 0) hub.broadcast('notify', note)
-    if (hub.watched) return
+    if (hub.watched) return 'shown in the open Duet page'
     pendingNotes = [...pendingNotes.filter(n => n.tag !== tag), note].slice(-5)
-    if (push.count > 0) void push.wake()
+    if (push.count > 0) { void push.wake(); return 'pushed to the person\'s devices' }
+    return hub.size > 0 ? 'shown by the open Duet page' : 'no device is set up for notifications; it will show in the chat only'
+  }
+
+  /** Channels whose agent already notified the person during the current turn. */
+  const alerted = new Set()
+  /** The agent's `notify_user` tool. */
+  function alert({ sessionId, title, message }) {
+    const channel = store.channels.find(c => c.sessionId === sessionId)
+    if (channel === undefined) return 'not a Duet channel'
+    alerted.add(channel.id)
+    return notify({
+      title: title ?? (channel.main ? 'Duet' : `#${channel.name}`),
+      body: message,
+      tag: `alert:${randomUUID()}`,
+      target: { kind: 'channel', id: channel.id },
+    })
   }
   const made = createMade(join(workspacePath, 'made'))
   const files = createMade(workspacePath)
@@ -179,6 +195,7 @@ export async function apply(ctx, config = {}) {
     switch (event?.type) {
       case 'turn/start':
         runningChannels.add(channel.id)
+        alerted.delete(channel.id)
         return pushChannels()
       case 'assistant/message': {
         const text = textOf(event.data?.message?.content)
@@ -194,7 +211,9 @@ export async function apply(ctx, config = {}) {
         pushRev()
         const reply = channelReply.get(channel.id)
         channelReply.delete(channel.id)
-        if (reply !== undefined && event.data?.reason?.kind === 'completed') {
+        // The agent already sent its own notification this turn: one is enough.
+        const notified = alerted.delete(channel.id)
+        if (reply !== undefined && !notified && event.data?.reason?.kind === 'completed') {
           notify({
             title: channel.main ? 'Duet' : `#${channel.name}`,
             body: reply,
@@ -327,7 +346,7 @@ export async function apply(ctx, config = {}) {
     return { channel: publicChannel(channel), existing: false }
   }
 
-  const taskTool = await registerTaskTool(ctx, { isChannelSession, startTask, createChannel }).catch(error => {
+  const taskTool = await registerTaskTool(ctx, { isChannelSession, startTask, createChannel, alert }).catch(error => {
     // Chat still works without it; tasks can be added from the Tasks tab.
     logger.warn(`duet: start_task tool unavailable (${error instanceof Error ? error.message : String(error)})`)
     return { refresh() {} }
