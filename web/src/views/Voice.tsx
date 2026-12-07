@@ -203,7 +203,7 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
       <>
         {createPortal(
           <div className="voice" role="group" aria-label="Voice mode">
-            {orbButton(34)}
+            {orbButton(48)}
             <div className="voice-status visually-hidden" role="status" aria-live="polite">{label}. {hint}</div>
             {error !== undefined && <p className="voice-error" role="alert">{error}</p>}
           </div>,

@@ -536,7 +536,10 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
   max-width: 720px; margin: 0 auto 10px; padding: 14px 64px 12px;
   animation: fade 0.2s ease;
 }
-.voice .voice-orb { width: 72px; height: 72px; box-shadow: 0 0 0 calc(var(--level) * 16px) var(--hover), var(--lift); }
+/* Just the mark, no disc behind it: it grows with the voice and breathes while thinking or talking. */
+.voice .voice-orb, .voice .voice-orb[data-phase] { width: 72px; height: 72px; background: transparent; box-shadow: none; transform: scale(calc(1 + var(--level) * 0.35)); }
+.voice .voice-orb[data-phase='thinking'], .voice .voice-orb[data-phase='transcribing'] { animation: breathe 1.6s ease-in-out infinite; }
+.voice .voice-orb[data-phase='speaking'] { animation: breathe 0.9s ease-in-out infinite; }
 .voice-error { max-width: 300px; margin: 0; color: var(--red); font-size: 14px; text-align: center; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* In voice mode the message box makes room for mute and end on its right. */
