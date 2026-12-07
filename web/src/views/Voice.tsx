@@ -82,6 +82,12 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
    * already been handed to the voice.
    */
   const pending = useRef<{ from: number; ran: boolean; said: number[] } | undefined>(undefined)
+  /**
+   * Set when the person talked over the agent, until what they say is sent:
+   * while it spoke (`heard`, what of the reply they heard), or while it was
+   * still working (`steer`: add to the running turn instead of stopping it).
+   */
+  const cutIn = useRef<{ heard: string; steer: boolean } | undefined>(undefined)
   const latest = useRef({ thread, send, stop })
   latest.current = { thread, send, stop }
 
@@ -94,12 +100,27 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
       // The orb follows the voice directly; a re-render per audio frame would stutter.
       onLevel: level => orb.current?.style.setProperty('--level', level.toFixed(3)),
       onError: setError,
-      onInterrupt: () => abandon(),
+      onInterrupt: (during, heard) => {
+        if (during === 'thinking') {
+          // Let it keep working; what they say joins the running turn.
+          cutIn.current = { heard: '', steer: true }
+        } else {
+          abandon()
+          cutIn.current = { heard, steer: false }
+        }
+      },
       onHeard: text => {
         setHeard(text)
         setError(undefined)
+        const cut = cutIn.current
+        cutIn.current = undefined
+        const steer = cut?.steer === true && latest.current.thread.running
         pending.current = { from: latest.current.thread.items.length, ran: false, said: [] }
-        void latest.current.send(text, { voice: true })
+        void latest.current.send(text, {
+          voice: true,
+          ...(steer ? { mode: 'steer' as const } : {}),
+          ...(cut !== undefined && !cut.steer ? { cutIn: cut.heard } : {}),
+        })
       },
     })
     session.current = voice
@@ -134,6 +155,8 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
   useEffect(() => {
     const wait = pending.current
     if (wait === undefined) return
+    // While they talk over it, hold the reply; it carries on if it was only a noise.
+    if (phase === 'hearing' || phase === 'transcribing') return
     if (thread.running || thread.streaming.length > 0) wait.ran = true
     const finished = wait.ran && !thread.running
     const done = thread.items.slice(wait.from).flatMap(item => (item.kind === 'assistant' ? [item.text] : []))
@@ -158,7 +181,7 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
     pending.current = undefined
     if (thread.error !== undefined) setError(thread.error)
     session.current?.endReply()
-  }, [thread.running, thread.items, thread.streaming, thread.error])
+  }, [thread.running, thread.items, thread.streaming, thread.error, phase])
 
   const step = thread.items[thread.items.length - 1]
   const working = phase === 'thinking' && step?.kind === 'steps' ? step.steps.find(s => s.status === 'running')?.label : undefined

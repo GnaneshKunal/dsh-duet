@@ -161,13 +161,13 @@ export function useThread(kind: ThreadKind, threadId: string | undefined) {
     return () => clearTimeout(timer)
   }, [kind, threadId, thread.items, thread.status, thread.running])
 
-  const send = useCallback(async (text: string, options?: { voice?: boolean; mode?: SendMode }) => {
+  const send = useCallback(async (text: string, options?: { voice?: boolean; mode?: SendMode; cutIn?: string }) => {
     const { kind: k, id } = ref.current
     if (id === undefined) return
     const rpcId = crypto.randomUUID()
     dispatch({ type: 'optimistic', rpcId, text })
     try {
-      await api.send(k, id, text, rpcId, options?.voice === true, options?.mode)
+      await api.send(k, id, text, rpcId, options?.voice === true, options?.mode, options?.cutIn)
     } catch (error) {
       dispatch({ type: 'send-failed', rpcId, error: error instanceof Error ? error.message : String(error) })
     }

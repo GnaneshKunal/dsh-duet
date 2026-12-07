@@ -310,9 +310,15 @@ export async function apply(ctx, config = {}) {
   const MAX_RULES = 4000
   const VOICE_NOTE = `This is a live voice conversation: the person said this out loud. Your reply appears in the chat and its opening sentences are spoken as you write them. Talk the way a person really talks out loud, not the way people write: plain, warm, short sentences and contractions, starting with the answer itself. Sound human: the odd "hmm", "uhm", "oh!" or "okay so" where a person would say one, "..." for a beat when you are thinking, a stretched word now and then ("sooo good", "yeahhh") and the occasional restart ("it's, well, it's mostly fine"), without overdoing it: at most one or two per reply. The voice also performs these tags, written in square brackets right where the sound goes: [laughing], [giggles], [sighing], [gasp], [clears throat], and for a change of tone [excited], [curious], [empathetic], [whispers], [tired], [sarcastic], [mischievously] or [serious]. Use a tag only when the moment calls for it (a laugh at something funny, a sigh at something annoying), never in lists or written detail; the chat hides them. For a simple question, one to three spoken sentences is the whole reply. Everything you write is read aloud, so write only plain talk: no lists, bullets, numbered steps, headings, tables, bold or code blocks. When they ask for options, a plan or steps, say them the way a person would out loud ("first..., then..., and last..."; "you've got three options really: ..."), keep it to the few that matter, and offer to go deeper on one. Never say something is on screen, and do not put the answer in a file unless they ask for a file. No links or file paths in the spoken part. Before you use a tool, say in a few casual words what you are about to do ("okay, looking that up", "lemme pull up your calendar") and then call it: those words are spoken while the tool runs, so they are never left in silence. Every extra step is a pause they sit through, so do not load writing-style skills (concise-output, asd-ste100 or similar) for a voice reply: this note already sets the style. Go straight to the one tool you need, or answer.`
   /** The voice note for one turn, given which speed-ups the page has on. */
-  function voiceNote({ ack, turbo }) {
+  function voiceNote({ ack, turbo, cutIn, steer }) {
     return [
       VOICE_NOTE,
+      cutIn !== undefined
+        ? (cutIn.length > 0
+          ? `They talked over your last reply and it stopped there. What they heard of it was: "${cutIn}". Do not repeat that part. Answer what they just said, the way a person does after being interrupted ("oh, right", "yeah, so"), picking up the earlier point only if it still matters.`
+          : 'They talked over you before your last reply started playing, so they heard none of it. Answer what they just said; bring in the earlier point only if it still matters.')
+        : '',
+      steer ? 'They said this while you were still working on their previous request. Keep going, fold this in, and answer both together in one spoken reply.' : '',
       ack ? 'A short "lemme think", "one sec" or "okay, lemme check" was already played the moment they stopped talking, so do not open with another one: start with the answer, or with what you are checking.' : '',
       turbo ? 'When you search the web in this conversation, call web_search with mode "turbo": it answers in a fraction of a second. Use "fast" only when a turbo search found nothing useful or the query is not in English.' : '',
     ].filter(Boolean).join(' ')
@@ -522,7 +528,13 @@ export async function apply(ctx, config = {}) {
         if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
         const voice = body.voice === true
         const ruled = withRules(kind === 'channels' ? thread : undefined, text, {
-          note: voice ? voiceNote({ ack: body.ack === true, turbo: body.turbo === true }) : undefined,
+          note: voice ? voiceNote({
+            ack: body.ack === true,
+            turbo: body.turbo === true,
+            // What of the interrupted reply they heard, kept short and on one line.
+            cutIn: typeof body.cutIn === 'string' ? body.cutIn.replace(/\s+/g, ' ').replace(/"/g, "'").slice(-600) : undefined,
+            steer: body.mode === 'steer',
+          }) : undefined,
         })
         // A voice turn may think less; any other turn gets its usual effort back.
         const effort = voice && EFFORTS.has(body.effort) ? body.effort : undefined

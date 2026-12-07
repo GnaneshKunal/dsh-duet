@@ -22,8 +22,11 @@ export type VoicePhase =
 interface Callbacks {
   onPhase: (phase: VoicePhase) => void
   onLevel: (level: number) => void
-  /** The person started talking over the reply. */
-  onInterrupt: () => void
+  /**
+   * The person started talking over the agent: while it spoke (`heard` is what
+   * of the reply had started playing) or while it was still working.
+   */
+  onInterrupt: (during: 'speaking' | 'thinking', heard: string) => void
   /** The person said something; send it. */
   onHeard: (text: string) => void
   onError: (message: string) => void
@@ -36,6 +39,8 @@ const BARGE_MS = 350
 
 /** Said the moment the person stops, so the wait is not dead air. Kept in step with the voice note in index.js. */
 const ACKS = ['Lemme think.', 'Hmm, lemme see.', 'One sec.', 'Okay, lemme check.', 'Ooh, okay. Lemme see.']
+/** Said softly when the person talks over the agent, so they know it stopped to listen. */
+const YIELD = ['Mm-hm.', 'Mm?', 'Oh, okay.']
 /** Said when the agent has been quiet a while, working. */
 const STILL = ['Still on it.', 'Hang on, nearly there.', 'Mm, give me a sec.', 'Bear with me, still checking.']
 
@@ -86,6 +91,8 @@ export class VoiceSession {
   private muted = false
   /** Short phrases queued or playing. */
   private clipping = 0
+  /** The pieces of the current reply that have started playing, for an interruption. */
+  private spoken: string[] = []
   /** When the last sound finished playing. */
   private lastSound = performance.now()
   /** Quiet this long after speech means the sentence is over; from settings. */
@@ -109,7 +116,7 @@ export class VoiceSession {
       this.nodes = [input, tap, mute]
       this.setPhase('listening')
       // Render the short phrases now, so they play at once when wanted.
-      if (voicePrefs().ack) for (const text of [...ACKS, ...STILL]) void clip(text)
+      if (voicePrefs().ack) for (const text of [...ACKS, ...STILL, ...YIELD]) void clip(text)
     } catch (failure) {
       this.callbacks.onError(explain(failure))
       this.stop()
@@ -123,7 +130,7 @@ export class VoiceSession {
   }
 
   private hear(samples: Float32Array) {
-    if (this.context === undefined || this.muted || this.phase === 'transcribing' || this.phase === 'thinking') return
+    if (this.context === undefined || this.muted || this.phase === 'transcribing') return
     let sum = 0
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
     const rms = Math.sqrt(sum / samples.length)
@@ -135,20 +142,25 @@ export class VoiceSession {
     const speaking = rms > Math.max(0.012, this.floor * 3.5)
     const copy = new Float32Array(samples)
 
-    if (this.phase === 'speaking') {
-      // Only a clear, sustained voice counts, so the reply's own echo does not stop it.
+    if (this.phase === 'speaking' || this.phase === 'thinking') {
+      // Talking over the agent, while it speaks or while it works. Only a
+      // clear, sustained voice counts, so its own sounds do not stop it.
       this.preroll.push(copy)
       if (this.preroll.length > 12) this.preroll.shift()
       const loud = rms > Math.max(0.04, this.floor * 6)
       this.bargeMs = loud ? this.bargeMs + ms : Math.max(0, this.bargeMs - ms)
       if (this.bargeMs < BARGE_MS) return
+      const during = this.phase
+      const heard = this.spoken.join(' ')
       this.silence()
       this.chunks = this.preroll
       this.preroll = []
       this.speechMs = this.bargeMs
       this.silenceMs = 0
       this.setPhaseKeeping('hearing')
-      this.callbacks.onInterrupt()
+      this.callbacks.onInterrupt(during, heard)
+      // A soft "mm-hm" that it heard; the echo canceller keeps it out of the recording.
+      if (voicePrefs().ack) this.sayClip(pick(YIELD), 0.55)
       return
     }
 
@@ -203,6 +215,9 @@ export class VoiceSession {
       if (this.closed) return
       if (text.length === 0) return this.setPhase('listening')
       this.setPhaseKeeping('thinking')
+      this.spoken = []
+      this.preroll = []
+      this.bargeMs = 0
       this.acknowledge()
       this.callbacks.onHeard(text)
     } catch (failure) {
@@ -227,6 +242,7 @@ export class VoiceSession {
       const audio = await fetched
       if (signal.aborted || this.closed || audio === 'nothing') return
       if (this.phase !== 'speaking') { this.preroll = []; this.bargeMs = 0; this.setPhaseKeeping('speaking') }
+      this.spoken.push(text)
       if (audio === undefined) await this.deviceVoice(text, signal)
       else await this.playStream(audio.body, audio.rate, signal)
     }).catch(() => {}).then(() => {
@@ -257,7 +273,7 @@ export class VoiceSession {
   }
 
   /** Play a short pre-rendered phrase, in turn with the reply. */
-  private sayClip(text: string) {
+  private sayClip(text: string, volume = 1) {
     if (this.context === undefined) return
     if (this.speechAbort === undefined || this.speechAbort.signal.aborted) this.speechAbort = new AbortController()
     const signal = this.speechAbort.signal
@@ -267,7 +283,7 @@ export class VoiceSession {
     this.queue = this.queue.then(async () => {
       const audio = await ready
       if (audio === undefined || signal.aborted || this.closed) return
-      await this.play(audio.pcm, audio.rate, signal)
+      await this.play(audio.pcm, audio.rate, signal, volume)
     }).catch(() => {}).then(() => { this.clipping--; this.lastSound = performance.now() })
   }
 
@@ -292,7 +308,7 @@ export class VoiceSession {
     this.replyOpen = false
   }
 
-  private play(pcm: ArrayBuffer, rate: number, signal: AbortSignal) {
+  private play(pcm: ArrayBuffer, rate: number, signal: AbortSignal, volume = 1) {
     const context = this.context as AudioContext
     const ints = new Int16Array(pcm, 0, Math.floor(pcm.byteLength / 2))
     const buffer = context.createBuffer(1, Math.max(1, ints.length), rate)
@@ -301,7 +317,13 @@ export class VoiceSession {
     return new Promise<void>(resolve => {
       const source = context.createBufferSource()
       source.buffer = buffer
-      source.connect(context.destination)
+      if (volume === 1) source.connect(context.destination)
+      else {
+        const gain = context.createGain()
+        gain.gain.value = volume
+        source.connect(gain)
+        gain.connect(context.destination)
+      }
       source.onended = () => resolve()
       signal.addEventListener('abort', () => { try { source.stop() } catch {} }, { once: true })
       source.start()

@@ -190,10 +190,12 @@ export const api = {
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
   updateChannel: (id: string, patch: { name?: string; rules?: string }) => request<{ channel: Channel }>('PATCH', `channels/${id}`, patch),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),
-  send: (kind: ThreadKind, id: string, text: string, requestId: string, voice = false, mode?: SendMode) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
+  /** `cutIn`: in voice mode, what of the last spoken reply the person heard before talking over it. */
+  send: (kind: ThreadKind, id: string, text: string, requestId: string, voice = false, mode?: SendMode, cutIn?: string) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
     text,
     requestId,
     ...(voice ? voiceTurn() : {}),
+    ...(voice && cutIn !== undefined ? { cutIn } : {}),
     ...(mode === undefined ? {} : { mode }),
     timeZone,
   }),
