@@ -53,6 +53,19 @@ function sentenceEnd(text: string, from: number) {
   return end
 }
 
+/**
+ * Where the opening clause of a reply ends, for its very first piece: a comma,
+ * semicolon, colon or dash after a few words. A short first clip comes back
+ * from the voice sooner, so the reply starts sooner.
+ */
+function clauseEnd(text: string) {
+  const match = /[,;:\u2014\u2013]\s/.exec(text.slice(12))
+  if (match === null) return 0
+  const end = 12 + match.index + match[0].length
+  // Not "3,5" or a list in waiting; and long first clauses are better whole.
+  return end <= 140 ? end : 0
+}
+
 export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
   const { thread, send, stop } = useThread(kind, id)
   const [muted, setMuted] = useState(false)
@@ -115,7 +128,9 @@ export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
       // Lists, tables and code are for reading: speech stops where they begin.
       const limit = spokenLimit(text)
       if (at >= limit && limit < text.length) return
-      const end = limit < text.length ? limit : writing ? sentenceEnd(text, at) : text.length
+      let end = limit < text.length ? limit : writing ? sentenceEnd(text, at) : text.length
+      // The reply's first words: speak the opening clause without waiting for the full stop.
+      if (writing && index === 0 && at === 0 && end === 0) end = Math.min(clauseEnd(text), limit)
       if (end <= at) return
       wait.said[index] = end
       const piece = text.slice(at, end).trim()

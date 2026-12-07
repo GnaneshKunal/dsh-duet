@@ -309,6 +309,46 @@ export async function apply(ctx, config = {}) {
 
   const MAX_RULES = 4000
   const VOICE_NOTE = `This is a live voice conversation: the person said this out loud. Your reply appears in the chat and its opening sentences are spoken as you write them. Talk the way a person really talks out loud, not the way people write: plain, warm, short sentences and contractions, starting with the answer itself. Sound human: the odd "hmm", "uhm", "oh!" or "okay so" where a person would say one, "..." for a beat when you are thinking, a stretched word now and then ("sooo good", "yeahhh") and the occasional restart ("it's, well, it's mostly fine"), without overdoing it: at most one or two per reply. The voice also performs these tags, written in square brackets right where the sound goes: [laughing], [giggles], [sighing], [gasp], [clears throat], and for a change of tone [excited], [curious], [empathetic], [whispers], [tired], [sarcastic], [mischievously] or [serious]. Use a tag only when the moment calls for it (a laugh at something funny, a sigh at something annoying), never in lists or written detail; the chat hides them. For a simple question, one to three spoken sentences is the whole reply. Everything you write is read aloud, so write only plain talk: no lists, bullets, numbered steps, headings, tables, bold or code blocks. When they ask for options, a plan or steps, say them the way a person would out loud ("first..., then..., and last..."; "you've got three options really: ..."), keep it to the few that matter, and offer to go deeper on one. Never say something is on screen, and do not put the answer in a file unless they ask for a file. No links or file paths in the spoken part. If you need tools first, say a few words such as "One sec, checking" before you use them.`
+  /** The voice note for one turn, given which speed-ups the page has on. */
+  function voiceNote({ ack, turbo }) {
+    return [
+      VOICE_NOTE,
+      ack ? 'A short "mm" or "okay" was already played the moment they stopped talking, so do not open with a filler: start with the answer.' : '',
+      turbo ? 'When you search the web in this conversation, call web_search with mode "turbo": it answers in a fraction of a second. Use "fast" only when a turbo search found nothing useful or the query is not in English.' : '',
+    ].filter(Boolean).join(' ')
+  }
+
+  const EFFORTS = new Set(['off', 'low', 'medium', 'high', 'max'])
+  /** For each session whose effort Duet lowered for a voice turn: the effort it had before. */
+  const effortBefore = new Map()
+  /**
+   * Think less on voice turns. dsh records a model choice per session, so a
+   * voice turn records the lower effort and the next typed turn puts back what
+   * was there. Its own selection API would also overwrite the profile default,
+   * which this avoids by talking to the live agent directly.
+   */
+  function chooseEffort(sessionId, effort) {
+    const model = ctx.agents.get(sessionId)?.model
+    if (typeof model?.current !== 'function' || typeof model.select !== 'function') return false
+    const now = model.current()
+    if (now === undefined) return false
+    let want
+    if (effort !== undefined) {
+      if (!effortBefore.has(sessionId)) effortBefore.set(sessionId, now.reasoningEffort)
+      want = effort
+    } else {
+      if (!effortBefore.has(sessionId)) return true
+      want = effortBefore.get(sessionId)
+      effortBefore.delete(sessionId)
+    }
+    if (now.reasoningEffort === want) return true
+    try {
+      model.select({ provider: now.provider, model: now.model, ...(want === undefined ? {} : { reasoningEffort: want }) })
+    } catch (error) {
+      logger.warn(`duet: could not set reasoning effort ${want} (${error instanceof Error ? error.message : error})`)
+    }
+    return true
+  }
 
   /**
    * Put a channel's rules in front of a message when the agent has not seen
@@ -480,13 +520,21 @@ export async function apply(ctx, config = {}) {
         const body = await readJson(req)
         const text = typeof body.text === 'string' ? body.text.trim() : ''
         if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
-        const ruled = withRules(kind === 'channels' ? thread : undefined, text, { note: body.voice === true ? VOICE_NOTE : undefined })
+        const voice = body.voice === true
+        const ruled = withRules(kind === 'channels' ? thread : undefined, text, {
+          note: voice ? voiceNote({ ack: body.ack === true, turbo: body.turbo === true }) : undefined,
+        })
+        // A voice turn may think less; any other turn gets its usual effort back.
+        const effort = voice && EFFORTS.has(body.effort) ? body.effort : undefined
+        const chosen = chooseEffort(thread.sessionId, effort)
         const receipt = await host.prompt(thread.sessionId, ruled.text, {
           requestId: typeof body.requestId === 'string' && /^[\w-]{8,64}$/.test(body.requestId) ? body.requestId : undefined,
           mode: body.mode,
           clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
         })
         ruled.delivered()
+        // A session with no live agent yet gets one from the prompt; choose its effort now.
+        if (!chosen) chooseEffort(thread.sessionId, effort)
         sendJson(res, 202, receipt)
       }),
       [`POST ${kind}/:id/cancel`]: withThread(async (_req, res, thread) => {

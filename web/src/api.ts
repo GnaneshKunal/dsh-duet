@@ -174,6 +174,17 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
 const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
+/** What a spoken message asks of the host: the speed-ups chosen in settings. */
+function voiceTurn() {
+  const prefs = voicePrefs()
+  return {
+    voice: true,
+    ...(prefs.effort === 'same' ? {} : { effort: prefs.effort }),
+    ack: prefs.ack,
+    turbo: prefs.turbo,
+  }
+}
+
 export const api = {
   bootstrap: () => request<Bootstrap>('GET', 'bootstrap'),
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
@@ -182,7 +193,7 @@ export const api = {
   send: (kind: ThreadKind, id: string, text: string, requestId: string, voice = false, mode?: SendMode) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
     text,
     requestId,
-    ...(voice ? { voice: true } : {}),
+    ...(voice ? voiceTurn() : {}),
     ...(mode === undefined ? {} : { mode }),
     timeZone,
   }),
@@ -227,7 +238,7 @@ export const api = {
     return body.text ?? ''
   },
   /** Spoken audio for a piece of a reply; 'nothing' when there is nothing to say; undefined when the computer has no voice. */
-  speech: async (text: string, signal: AbortSignal) => {
+  speech: async (text: string, signal?: AbortSignal) => {
     const response = await fetch('api/speech', {
       method: 'POST',
       credentials: 'same-origin',

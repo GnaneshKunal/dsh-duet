@@ -153,16 +153,25 @@ words into the draft. Recordings are limited by the profile's speech settings
 
 **Settings.** The account menu has the voice choices, kept on each device:
 which recogniser listens (Parakeet or dsh's), which voice answers (Luna by
-default) and how fast it talks (0.9× to 1.5×).
+default) and how fast it talks (0.9× to 1.5×). Four more settings trade
+care for speed:
+
+| Setting | Default | What it does |
+|---|---|---|
+| Thinking in voice mode | Low | Reasoning effort for spoken turns: Off, Low, Medium, or the same as typed turns. A typed turn puts the session's own effort back. |
+| Pause that ends your turn | 0.6 s | How long a quiet moment must last before what you said is sent. |
+| Instant "mm" | On | Plays a short "mm" or "okay" (rendered once, then cached) as soon as you stop, while the agent thinks. |
+| Turbo web search | On | Asks the agent to call Parallel's `web_search` in turbo mode (about 0.2 s). This needs `x-parallel-mcp-config: {"web_search":{"model_choice":["mode"]}}` on the Parallel MCP server in the profile. |
 
 **Voice mode.** The round button opens a bar above the message box; the
 conversation stays on screen.
 
 - It detects the end of a sentence by silence and sends what you said.
 - The reply is spoken while it streams: each finished sentence is synthesized
-  at once, and the pieces play back to back.
-- Only the opening sentences are read out. From the first list item, table or
-  code block on, the reply is for reading.
+  at once, and the pieces play back to back. The very first piece is cut at
+  the first comma or dash, so a short clip starts the voice sooner.
+- Voice replies are plain talk. A list that slips in is read out without its
+  markers; tables and code blocks are for reading.
 - Talk over the reply or tap the circle to stop it. Mute stops it hearing you.
 - It keeps running when you switch tabs or channels, shown as a pill at the
   top, until you end it.

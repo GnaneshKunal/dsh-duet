@@ -29,12 +29,26 @@ interface Callbacks {
   onError: (message: string) => void
 }
 
-/** Quiet this long after speech means the sentence is over. */
-const END_SILENCE_MS = 700
 const MIN_SPEECH_MS = 300
 const MAX_UTTERANCE_MS = 60_000
 /** Talking over the reply for this long stops it. */
 const BARGE_MS = 350
+
+/** Short sounds played the moment the person stops, so the wait is not dead air. */
+const ACKS = ['Mm.', 'Hmm.', 'Okay.', 'Mm-hm.']
+/** Rendered acknowledgements, by voice and speed, kept for the life of the page. */
+const ackCache = new Map<string, Promise<{ pcm: ArrayBuffer; rate: number } | undefined>[]>()
+
+function acks() {
+  const { voice, speed } = voicePrefs()
+  const key = `${voice}|${speed}`
+  let clips = ackCache.get(key)
+  if (clips === undefined) {
+    clips = ACKS.map(text => api.speech(text).then(audio => (audio === undefined || audio === 'nothing' ? undefined : audio)).catch(() => undefined))
+    ackCache.set(key, clips)
+  }
+  return clips
+}
 
 export class VoiceSession {
   private context?: AudioContext
@@ -54,6 +68,8 @@ export class VoiceSession {
   private bargeMs = 0
   private closed = false
   private muted = false
+  /** Quiet this long after speech means the sentence is over; from settings. */
+  private endSilenceMs = voicePrefs().pause
 
   constructor(private readonly callbacks: Callbacks) {}
 
@@ -72,6 +88,8 @@ export class VoiceSession {
       input.connect(tap); tap.connect(mute); mute.connect(this.context.destination)
       this.nodes = [input, tap, mute]
       this.setPhase('listening')
+      // Render the acknowledgements now, so the first one plays at once.
+      if (voicePrefs().ack) acks()
     } catch (failure) {
       this.callbacks.onError(explain(failure))
       this.stop()
@@ -80,7 +98,7 @@ export class VoiceSession {
 
   private setPhase(phase: VoicePhase) {
     this.phase = phase
-    if (phase === 'listening') { this.chunks = []; this.preroll = []; this.loud = 0; this.speechMs = 0; this.silenceMs = 0 }
+    if (phase === 'listening') { this.endSilenceMs = voicePrefs().pause; this.chunks = []; this.preroll = []; this.loud = 0; this.speechMs = 0; this.silenceMs = 0 }
     this.callbacks.onPhase(phase)
   }
 
@@ -132,8 +150,8 @@ export class VoiceSession {
     this.chunks.push(copy)
     if (speaking) { this.speechMs += ms; this.silenceMs = 0 } else this.silenceMs += ms
     const total = this.chunks.length * ms
-    if ((this.silenceMs >= END_SILENCE_MS && this.speechMs >= MIN_SPEECH_MS) || total >= MAX_UTTERANCE_MS) void this.finishUtterance()
-    else if (this.silenceMs >= END_SILENCE_MS * 2) this.setPhase('listening')
+    if ((this.silenceMs >= this.endSilenceMs && this.speechMs >= MIN_SPEECH_MS) || total >= MAX_UTTERANCE_MS) void this.finishUtterance()
+    else if (this.silenceMs >= Math.max(1400, this.endSilenceMs * 2)) this.setPhase('listening')
   }
 
   /** Change phase without clearing what has been recorded. */
@@ -165,6 +183,7 @@ export class VoiceSession {
       if (this.closed) return
       if (text.length === 0) return this.setPhase('listening')
       this.setPhaseKeeping('thinking')
+      this.acknowledge()
       this.callbacks.onHeard(text)
     } catch (failure) {
       if (this.closed) return
@@ -195,6 +214,22 @@ export class VoiceSession {
       this.waiting--
       this.settle(signal)
     })
+  }
+
+  /** A short "mm" ahead of the reply, when it is ready and wanted. The microphone is off while thinking. */
+  private acknowledge() {
+    if (!voicePrefs().ack || this.context === undefined) return
+    const clips = acks()
+    const clip = clips[Math.floor(Math.random() * clips.length)]
+    if (this.speechAbort === undefined || this.speechAbort.signal.aborted) this.speechAbort = new AbortController()
+    const signal = this.speechAbort.signal
+    // Only if it is already rendered: a late "mm" would land on top of the answer.
+    const ready = Promise.race([clip, new Promise<undefined>(resolve => setTimeout(resolve, 150, undefined))])
+    this.queue = this.queue.then(async () => {
+      const audio = await ready
+      if (audio === undefined || signal.aborted || this.closed) return
+      await this.play(audio.pcm, audio.rate, signal)
+    }).catch(() => {})
   }
 
   /** The reply is complete; listen again once everything queued has been said. */

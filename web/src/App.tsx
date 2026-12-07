@@ -11,7 +11,7 @@ import { Voice } from './views/Voice'
 import { forgetAll, keepStorage, recall, remember } from './cache'
 import { VoiceMode, type VoiceTarget } from './voicemode'
 import { SEND_MODES, sendMode, setSendMode } from './sendmode'
-import { LISTENERS, SPEEDS, VOICES, setVoicePrefs, voicePrefs, type VoicePrefs } from './voiceprefs'
+import { EFFORTS, LISTENERS, PAUSES, SPEEDS, VOICES, setVoicePrefs, voicePrefs, type VoiceEffort, type VoicePrefs } from './voiceprefs'
 import { claimIntent, haptic, setBadge, transition } from './native'
 import { Tasks } from './views/Tasks'
 import { Make, Viewer, fileFromPath } from './views/Make'
@@ -481,7 +481,60 @@ function VoiceRows() {
           ))}
         </div>
       </div>
+      <div className="popover-block">
+        <div className="popover-row">
+          <span><b>Thinking in voice mode</b><small>{EFFORT_HINT[prefs.effort]}</small></span>
+        </div>
+        <div className="segmented" role="radiogroup" aria-label="Thinking in voice mode">
+          {EFFORTS.map(option => (
+            <button key={option.value} role="radio" aria-checked={prefs.effort === option.value} onClick={() => change({ effort: option.value })}>{option.label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="popover-block">
+        <div className="popover-row">
+          <span><b>Pause that ends your turn</b><small>Shorter answers sooner; longer lets you stop and think mid-sentence.</small></span>
+        </div>
+        <div className="segmented" role="radiogroup" aria-label="Pause that ends your turn">
+          {PAUSES.map(option => (
+            <button key={option.value} role="radio" aria-checked={prefs.pause === option.value} onClick={() => change({ pause: option.value })}>{option.label}</button>
+          ))}
+        </div>
+      </div>
+      <OnOffRow
+        label="Instant “mm”"
+        hint="A short “mm” or “okay” the moment you stop talking, while it thinks."
+        on={prefs.ack}
+        onChange={ack => change({ ack })}
+      />
+      <OnOffRow
+        label="Turbo web search"
+        hint="Voice turns search in about 0.2 s instead of 0.7 s. English only, a little less thorough."
+        on={prefs.turbo}
+        onChange={turbo => change({ turbo })}
+      />
     </>
+  )
+}
+
+const EFFORT_HINT: Record<VoiceEffort, string> = {
+  off: 'No reasoning: fastest replies, simplest answers.',
+  low: 'A little reasoning: quick, and fine for most talk.',
+  medium: 'More careful, a bit slower to start talking.',
+  same: 'Same effort as typed messages: slowest to start talking.',
+}
+
+function OnOffRow({ label, hint, on, onChange }: { label: string; hint: string; on: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <div className="popover-block">
+      <div className="popover-row">
+        <span><b>{label}</b><small>{hint}</small></span>
+      </div>
+      <div className="segmented" role="radiogroup" aria-label={label}>
+        <button role="radio" aria-checked={on} onClick={() => onChange(true)}>On</button>
+        <button role="radio" aria-checked={!on} onClick={() => onChange(false)}>Off</button>
+      </div>
+    </div>
   )
 }
 
