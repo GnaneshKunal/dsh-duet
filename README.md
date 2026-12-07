@@ -31,6 +31,9 @@ version, `0.2.3-alpha.4`.
 - **Tasks.** Hand off work that runs in its own thread, from the Tasks tab or
   by asking in chat. Each task shows as working, needing you, or ready for
   review, and reports back into the channel it came from.
+- **Steer or queue.** A message sent while the agent is working either steers
+  the current turn (the default) or waits for it to finish. Choose which in
+  the account menu.
 - **Approvals.** When the agent needs permission, a card appears in the thread
   with Approve once and Decline.
 - **Routines.** Schedules the agent sets up through dsh's scheduler, such as a

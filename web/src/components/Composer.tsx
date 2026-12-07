@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ChangeEvent } from 'react'
 import { ArrowUp, AudioLines, Check, FileText, Mic, Plus, Square, X } from 'lucide-react'
 import { useDictation } from '../dictation'
 import { api, type SendMode } from '../api'
+import { sendMode } from '../sendmode'
 import { withAttachments } from '../attachments'
 
 interface Props {
@@ -24,17 +25,9 @@ interface Attachment {
 }
 
 const MAX_BYTES = 25 * 1024 * 1024
-const SEND_MODE = 'duet:send-mode'
-
-const MODES: { id: SendMode; label: string; hint: string }[] = [
-  { id: 'steer', label: 'Steer', hint: 'It reads your message at its next step and adjusts what it is doing' },
-  { id: 'queue', label: 'Queue', hint: 'Your message waits and runs after it finishes' },
-]
-
 export function Composer({ placeholder, running, disabled, onSend, onStop, onVoice }: Props) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
-  const [mode, setMode] = useState<SendMode>(() => (localStorage.getItem(SEND_MODE) === 'queue' ? 'queue' : 'steer'))
   const area = useRef<HTMLTextAreaElement>(null)
   const picker = useRef<HTMLInputElement>(null)
   // Dictated words join the draft; the person still decides when to send.
@@ -83,8 +76,8 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
 
   function submit() {
     if (!canSend || disabled) return
-    // The choice only means something while a turn is running.
-    onSend(withAttachments(text.trim(), ready.map(f => f.path as string)), running ? { mode } : undefined)
+    // The choice from the account menu only means something while a turn is running.
+    onSend(withAttachments(text.trim(), ready.map(f => f.path as string)), running ? { mode: sendMode() } : undefined)
     for (const file of files) if (file.preview !== undefined) URL.revokeObjectURL(file.preview)
     setText('')
     setFiles([])
@@ -134,22 +127,6 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
             </li>
           ))}
         </ul>
-      )}
-      {running && !disabled && (
-        <div className="send-mode" role="radiogroup" aria-label="What a message sent now does">
-          <span>While it works</span>
-          {MODES.map(option => (
-            <button
-              key={option.id}
-              role="radio"
-              aria-checked={mode === option.id}
-              title={option.hint}
-              onClick={() => { setMode(option.id); localStorage.setItem(SEND_MODE, option.id) }}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
       )}
       <div className="composer">
         <input ref={picker} type="file" multiple hidden onChange={pick} />

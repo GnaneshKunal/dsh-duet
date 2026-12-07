@@ -438,12 +438,9 @@ h1, h2, p { margin: 0; }
 /* ---------- attachments ---------- */
 
 .composer-wrap { max-width: 720px; margin: 0 auto; }
-.send-mode { pointer-events: auto; display: flex; align-items: center; gap: 4px; width: fit-content; margin: 0 0 8px 8px; padding: 3px 3px 3px 12px; border-radius: 999px; background: var(--card); box-shadow: var(--lift); color: var(--soft); font-size: 13px; }
-.send-mode span { margin-right: 4px; }
-.send-mode button { padding: 4px 12px; border-radius: 999px; font-size: 13px; font-weight: 500; color: var(--soft); }
-.send-mode button[aria-checked='true'] { background: var(--selected); color: var(--ink); box-shadow: 0 0 0 0.5px var(--line); }
-/* The row makes the dock taller, so the conversation ends that much higher. */
-.scroll:has(+ .dock .send-mode) { padding-bottom: calc(var(--safe-bottom) + 230px); }
+.segmented { display: flex; gap: 2px; margin-top: 8px; padding: 3px; border-radius: 999px; background: var(--bubble); }
+.segmented button { flex: 1; padding: 5px 12px; border-radius: 999px; font-size: 14px; font-weight: 500; color: var(--soft); }
+.segmented button[aria-checked='true'] { background: var(--card); color: var(--ink); box-shadow: var(--lift); }
 .attachments { list-style: none; margin: 0 0 8px; padding: 2px 4px; display: flex; gap: 8px; overflow-x: auto; pointer-events: auto; }
 .attachment { flex: none; max-width: 240px; display: flex; align-items: center; gap: 10px; padding: 6px 4px 6px 6px; border-radius: 18px; background: var(--card); box-shadow: 0 0 0 0.5px var(--line); }
 .attachment img, .attachment-icon { flex: none; width: 42px; height: 42px; border-radius: 12px; object-fit: cover; }
@@ -570,7 +567,6 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
   .dock { padding-bottom: 22px; }
   .scroll { padding-top: 100px; padding-bottom: 120px; }
   .scroll:has(.page) { padding-bottom: 48px; }
-  .scroll:has(+ .dock .send-mode) { padding-bottom: 160px; }
   .scroll:has(+ .dock .voice) { padding-bottom: 206px; }
   .orb { width: 52px; height: 52px; }
   .orb svg { width: 28px; height: 28px; }

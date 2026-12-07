@@ -10,6 +10,7 @@ import { Chat } from './views/Chat'
 import { Voice } from './views/Voice'
 import { forgetAll, keepStorage, recall, remember } from './cache'
 import { VoiceMode, type VoiceTarget } from './voicemode'
+import { SEND_MODES, sendMode, setSendMode } from './sendmode'
 import { Tasks } from './views/Tasks'
 import { Make, Viewer, fileFromPath } from './views/Make'
 import { FileLinks } from './components/Prose'
@@ -286,6 +287,7 @@ export function App() {
                 <div className="popover-title">{boot.machine.user}</div>
                 <div className="popover-sub">{boot.machine.hostname}</div>
                 <NotifyRow notifications={notifications} />
+                <SendModeRow />
                 <a className="popover-link" href="/" role="menuitem">Open the dsh app</a>
               </div>
             )}
@@ -382,6 +384,24 @@ const NOTIFY_TEXT: Record<NotifyState, string> = {
   blocked: 'Blocked in this browser\'s site settings',
   page: 'On while Duet is open',
   push: 'On for this device',
+}
+
+function SendModeRow() {
+  const [mode, setMode] = useState(sendMode)
+  return (
+    <div className="popover-block">
+      <div className="popover-row">
+        <span><b>Messages while it works</b><small>{SEND_MODES.find(m => m.id === mode)?.hint}</small></span>
+      </div>
+      <div className="segmented" role="radiogroup" aria-label="Messages while it works">
+        {SEND_MODES.map(option => (
+          <button key={option.id} role="radio" aria-checked={mode === option.id} onClick={() => { setSendMode(option.id); setMode(option.id) }}>
+            {option.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 function NotifyRow({ notifications }: { notifications: ReturnType<typeof useNotifications> }) {
