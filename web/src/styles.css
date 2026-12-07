@@ -523,6 +523,9 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 .recording-time { min-width: 3ch; color: var(--soft); font-variant-numeric: tabular-nums; }
 .recording-note { color: var(--soft); }
 .composer-go.live { background: var(--red); color: #fff; }
+.composer-go.end-voice { background: var(--red); color: #fff; }
+/* The voice circle sits over the conversation: fade it out sooner behind it. */
+.dock:has(.voice) { background: linear-gradient(transparent, var(--bg) 9%); }
 
 /* ---------- voice mode ---------- */
 

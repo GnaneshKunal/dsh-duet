@@ -166,7 +166,7 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
         {canSend || files.length > 0 ? (
           <button className="composer-go" aria-label="Send" disabled={!canSend} onClick={submit}><ArrowUp size={22} strokeWidth={2.2} /></button>
         ) : voiceOn ? (
-          <button className="composer-go live" aria-label="End voice mode" title="End voice mode" onClick={onVoice}><X size={22} strokeWidth={2.2} /></button>
+          <button className="composer-go end-voice" aria-label="End voice mode" title="End voice mode" onClick={onVoice}><X size={22} strokeWidth={2.2} /></button>
         ) : running ? (
           <button className="composer-go" aria-label="Stop" onClick={onStop}><Square size={16} fill="currentColor" /></button>
         ) : (
