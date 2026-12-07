@@ -1,7 +1,7 @@
 /** Turns the channel's frame stream into the list the chat view renders. */
 
 import { useCallback, useEffect, useReducer, useRef } from 'react'
-import { api, type Frame, type ThreadKind, type WireEvent } from './api'
+import { api, type Frame, type SendMode, type ThreadKind, type WireEvent } from './api'
 import { recallThread, rememberThread } from './cache'
 
 /** Items of a thread kept on the device for the next visit. */
@@ -161,13 +161,13 @@ export function useThread(kind: ThreadKind, threadId: string | undefined) {
     return () => clearTimeout(timer)
   }, [kind, threadId, thread.items, thread.status, thread.running])
 
-  const send = useCallback(async (text: string, options?: { voice?: boolean }) => {
+  const send = useCallback(async (text: string, options?: { voice?: boolean; mode?: SendMode }) => {
     const { kind: k, id } = ref.current
     if (id === undefined) return
     const rpcId = crypto.randomUUID()
     dispatch({ type: 'optimistic', rpcId, text })
     try {
-      await api.send(k, id, text, rpcId, options?.voice === true)
+      await api.send(k, id, text, rpcId, options?.voice === true, options?.mode)
     } catch (error) {
       dispatch({ type: 'send-failed', rpcId, error: error instanceof Error ? error.message : String(error) })
     }

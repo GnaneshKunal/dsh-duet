@@ -141,6 +141,12 @@ export interface Approval {
   askedAt: number
 }
 
+/**
+ * What a message sent during a turn does. steer: the agent reads it at its
+ * next step and adjusts. queue: it waits and runs as the next turn.
+ */
+export type SendMode = 'steer' | 'queue'
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message)
@@ -172,10 +178,11 @@ export const api = {
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
   updateChannel: (id: string, patch: { name?: string; rules?: string }) => request<{ channel: Channel }>('PATCH', `channels/${id}`, patch),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),
-  send: (kind: ThreadKind, id: string, text: string, requestId: string, voice = false) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
+  send: (kind: ThreadKind, id: string, text: string, requestId: string, voice = false, mode?: SendMode) => request<{ requestId: string }>('POST', `${kind}/${id}/messages`, {
     text,
     requestId,
     ...(voice ? { voice: true } : {}),
+    ...(mode === undefined ? {} : { mode }),
     timeZone,
   }),
   cancel: (kind: ThreadKind, id: string) => request<{ ok: true }>('POST', `${kind}/${id}/cancel`, {}),
