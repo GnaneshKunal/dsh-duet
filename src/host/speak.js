@@ -35,7 +35,7 @@ export function untagged(text) {
  * Qwen is refused (for example a 402 while the account is low).
  */
 const DEFAULT_CLOUD = [
-  { model: 'qwen/qwen-audio-3.1-tts-flash', voice: 'Emily_v3.1', tags: true, instructions: 'Casual, warm and relaxed, like chatting with a friend. Natural pauses, a little playful.' },
+  { model: 'qwen/qwen-audio-3.1-tts-flash', voice: 'Luna_v3.1', tags: true, instructions: 'Casual, warm and relaxed, like chatting with a friend. Natural pauses, a little playful.' },
   { model: 'hexgrad/kokoro-82m', voice: 'af_heart', tags: false },
 ]
 /** After a provider failure, do not ask it again for this long. */
