@@ -28,9 +28,13 @@ const LABEL: Record<VoicePhase, string> = {
 }
 
 /** Talk with the agent: it listens, answers out loud, and listens again. */
-/** Where the part meant for reading starts: the first list item, heading, table row or code block. */
+/**
+ * Where the part meant only for reading starts: the first table row or code
+ * block. Lists and headings that slip into a voice reply are still read out;
+ * the computer drops their markers.
+ */
 function spokenLimit(text: string) {
-  const match = /^[ \t]*(?:[-*•][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|\||```)/m.exec(text)
+  const match = /^[ \t]*(?:\||```)/m.exec(text)
   return match === null ? text.length : match.index
 }
 

@@ -47,7 +47,8 @@ version, `0.2.3-alpha.4`.
   workspace.
 - **Dictation.** Speak into the message box; the words land in your draft.
 - **Voice mode.** A hands-free conversation: it listens, answers out loud while
-  it is still writing, and listens again.
+  it is still writing, and listens again. Voice replies are plain talk, with
+  no lists or tables, so the whole answer is spoken.
 - **Phone.** Installable to the home screen, with touch gestures,
   notifications and a QR code for signing in over Tailscale.
 - **Feels like an app.** Sections slide in the direction you move and
