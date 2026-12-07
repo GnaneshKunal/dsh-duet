@@ -150,6 +150,10 @@ computer. Without the bundle the microphone buttons stay disabled.
 words into the draft. Recordings are limited by the profile's speech settings
 (two minutes by default).
 
+**Settings.** The account menu has the voice choices, kept on each device:
+which recogniser listens (Parakeet or dsh's), which voice answers (Luna by
+default) and how fast it talks (0.9× to 1.5×).
+
 **Voice mode.** The round button opens a bar above the message box; the
 conversation stays on screen.
 

@@ -67,11 +67,11 @@ export function speakable(text, max = 1500) {
 }
 
 /** Speak with macOS `say`. Resolves to 16-bit mono PCM at 24 kHz. */
-function systemVoice(text, voice, signal) {
+function systemVoice(text, voice, signal, speed = 1) {
   const file = join(tmpdir(), `duet-say-${randomUUID()}.wav`)
   return new Promise((resolve, reject) => {
     // The text goes in on stdin, so it can never be read as an option.
-    const child = spawn('/usr/bin/say', [...(voice === undefined ? [] : ['-v', voice]), '-o', file, `--data-format=LEI16@${RATE}`], { stdio: ['pipe', 'ignore', 'ignore'], signal })
+    const child = spawn('/usr/bin/say', [...(voice === undefined ? [] : ['-v', voice]), ...(speed === 1 ? [] : ['-r', String(Math.round(175 * speed))]), '-o', file, `--data-format=LEI16@${RATE}`], { stdio: ['pipe', 'ignore', 'ignore'], signal })
     child.on('error', reject)
     child.on('close', code => (code === 0 ? resolve() : reject(new Error(`say exited with ${code}`))))
     child.stdin.end(text)
@@ -89,11 +89,11 @@ function systemVoice(text, voice, signal) {
 }
 
 /** Ask OpenRouter for 16-bit PCM. Throws with the status on any refusal. */
-async function openRouterVoice(text, { key, model, voice, instructions }, signal) {
+async function openRouterVoice(text, { key, model, voice, instructions, speed }, signal) {
   const response = await fetch(OPENROUTER_SPEECH, {
     method: 'POST',
     headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json', 'x-title': 'Duet' },
-    body: JSON.stringify({ model, voice, input: text, response_format: 'pcm', ...(instructions === undefined ? {} : { instructions }) }),
+    body: JSON.stringify({ model, voice, input: text, response_format: 'pcm', ...(instructions === undefined ? {} : { instructions }), ...(speed === undefined || speed === 1 ? {} : { speed }) }),
     signal,
   })
   if (!response.ok) {
@@ -118,7 +118,8 @@ export function createSpeaker({ textToSpeech, voice = 'Samantha', logger, cloud 
   /** Per cloud model: do not ask again before this time. */
   const cloudDownUntil = new Map()
 
-  async function viaCloud(text, signal) {
+  /** `wish.voice` replaces the voice of the model whose voices share its naming; `wish.speed` applies to all. */
+  async function viaCloud(text, signal, wish) {
     const key = await cloud?.key()
     if (key === undefined) return undefined
     for (const choice of cloud.voices ?? DEFAULT_CLOUD) {
@@ -126,7 +127,8 @@ export function createSpeaker({ textToSpeech, voice = 'Samantha', logger, cloud 
       const said = choice.tags ? text : untagged(text)
       if (!/[\p{L}\p{N}]/u.test(said)) continue
       try {
-        return { ...(await openRouterVoice(said, { key, ...choice }, signal)), source: choice.model }
+        const voice = wish.voice !== undefined && wish.voice.endsWith('_v3.1') && choice.model.startsWith('qwen/qwen-audio-3.1') ? wish.voice : choice.voice
+        return { ...(await openRouterVoice(said, { key, ...choice, voice, speed: wish.speed }, signal)), source: choice.model }
       } catch (error) {
         if (signal.aborted) throw error
         // A refusal (no credit, blocked model, bad key) will not pass on the
@@ -159,22 +161,22 @@ export function createSpeaker({ textToSpeech, voice = 'Samantha', logger, cloud 
   }
 
   /** Returns `{ pcm, rate, source }`; `'nothing'` when there is nothing to say; undefined when this machine cannot speak. */
-  async function speak(raw, signal) {
+  async function speak(raw, signal, wish = {}) {
     const tagged = speakable(raw)
     if (!/[\p{L}\p{N}]/u.test(untagged(tagged))) return 'nothing'
-    const fromCloud = await viaCloud(tagged, signal)
+    const fromCloud = await viaCloud(tagged, signal, wish)
     if (fromCloud !== undefined) return fromCloud
     const text = untagged(tagged)
     const fromProvider = await viaProvider(text, signal)
     if (fromProvider !== undefined) return fromProvider
     if (process.platform !== 'darwin') return undefined
     try {
-      return { pcm: await systemVoice(text, systemVoiceName, signal), rate: RATE, source: 'system' }
+      return { pcm: await systemVoice(text, systemVoiceName, signal, wish.speed), rate: RATE, source: 'system' }
     } catch (error) {
       if (signal.aborted || systemVoiceName === undefined) throw error
       // The chosen voice is not installed on this Mac; use its default from now on.
       systemVoiceName = undefined
-      return { pcm: await systemVoice(text, undefined, signal), rate: RATE, source: 'system' }
+      return { pcm: await systemVoice(text, undefined, signal, wish.speed), rate: RATE, source: 'system' }
     }
   }
 

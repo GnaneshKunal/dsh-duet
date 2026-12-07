@@ -1,3 +1,4 @@
+import { voicePrefs } from './voiceprefs'
 /** Typed client for the plugin's /duet/api. All URLs are relative to the page. */
 
 export interface Channel {
@@ -213,9 +214,9 @@ export const api = {
   },
   connectors: () => request<{ available: boolean; connectors: Connector[] }>('GET', 'connectors'),
   restartConnector: (name: string) => request<{ ok: boolean }>('POST', `connectors/${encodeURIComponent(name)}/restart`, {}),
-  dictation: () => request<{ available: boolean; maxSeconds?: number }>('GET', 'dictation'),
+  dictation: () => request<{ available: boolean; maxSeconds?: number; listeners?: string[] }>('GET', 'dictation'),
   transcribe: async (wav: Blob) => {
-    const response = await fetch('api/dictation', {
+    const response = await fetch(`api/dictation?listener=${encodeURIComponent(voicePrefs().listener)}`, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/octet-stream' },
@@ -231,7 +232,7 @@ export const api = {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, voice: voicePrefs().voice, speed: voicePrefs().speed }),
       signal,
     })
     if (response.status === 204) return 'nothing' as const

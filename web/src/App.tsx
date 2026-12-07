@@ -11,6 +11,7 @@ import { Voice } from './views/Voice'
 import { forgetAll, keepStorage, recall, remember } from './cache'
 import { VoiceMode, type VoiceTarget } from './voicemode'
 import { SEND_MODES, sendMode, setSendMode } from './sendmode'
+import { LISTENERS, SPEEDS, VOICES, setVoicePrefs, voicePrefs, type VoicePrefs } from './voiceprefs'
 import { claimIntent, haptic, setBadge, transition } from './native'
 import { Tasks } from './views/Tasks'
 import { Make, Viewer, fileFromPath } from './views/Make'
@@ -322,6 +323,7 @@ export function App() {
                 <div className="popover-sub">{boot.machine.hostname}</div>
                 <NotifyRow notifications={notifications} />
                 <SendModeRow />
+                <VoiceRows />
                 <a className="popover-link" href="/" role="menuitem">Open the dsh app</a>
               </div>
             )}
@@ -435,6 +437,51 @@ function SendModeRow() {
         ))}
       </div>
     </div>
+  )
+}
+
+/** Voice settings: who listens, which voice answers, how fast it talks. */
+function VoiceRows() {
+  const [prefs, setPrefs] = useState(voicePrefs)
+  const [listeners, setListeners] = useState<string[]>()
+  useEffect(() => { void api.dictation().then(d => setListeners(d.listeners)).catch(() => {}) }, [])
+  const change = (update: Partial<VoicePrefs>) => { setVoicePrefs(update); setPrefs(voicePrefs()) }
+  const choices = LISTENERS.filter(l => listeners?.includes(l.id))
+  return (
+    <>
+      {choices.length > 1 && (
+        <div className="popover-block">
+          <div className="popover-row">
+            <span><b>Speech to text</b><small>{LISTENERS.find(l => l.id === prefs.listener)?.hint}</small></span>
+          </div>
+          <div className="segmented" role="radiogroup" aria-label="Speech to text">
+            {choices.map(option => (
+              <button key={option.id} role="radio" aria-checked={prefs.listener === option.id} onClick={() => change({ listener: option.id })}>{option.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="popover-block">
+        <div className="popover-row">
+          <span><b>Voice</b><small>The voice that answers in voice mode.</small></span>
+        </div>
+        <div className="segmented wrap" role="radiogroup" aria-label="Voice">
+          {VOICES.map(option => (
+            <button key={option.id} role="radio" aria-checked={prefs.voice === option.id} onClick={() => change({ voice: option.id })}>{option.label}</button>
+          ))}
+        </div>
+      </div>
+      <div className="popover-block">
+        <div className="popover-row">
+          <span><b>Speaking speed</b><small>How fast replies are read out.</small></span>
+        </div>
+        <div className="segmented" role="radiogroup" aria-label="Speaking speed">
+          {SPEEDS.map(option => (
+            <button key={option.value} role="radio" aria-checked={prefs.speed === option.value} onClick={() => change({ speed: option.value })}>{option.label}</button>
+          ))}
+        </div>
+      </div>
+    </>
   )
 }
 

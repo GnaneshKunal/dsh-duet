@@ -631,26 +631,25 @@ export async function apply(ctx, config = {}) {
     // service with whatever recogniser the profile selected. The recording is
     // not stored anywhere by Duet.
     'GET dictation': async (_req, res) => {
-      if (parakeet?.supported) return sendJson(res, 200, { available: true, provider: 'parakeet', maxSeconds: 120, maxBytes: 16 * 1024 * 1024 })
-      try {
-        const catalog = await host.invoke('speech', 'catalog', {})
-        const provider = (catalog.providers ?? []).find(p => p.id === catalog.defaultProvider) ?? (catalog.providers ?? [])[0]
-        sendJson(res, 200, {
-          available: provider !== undefined,
-          provider: provider?.id,
-          maxSeconds: catalog.maxDurationSeconds,
-          maxBytes: catalog.maxAudioBytes,
-        })
-      } catch {
-        // The speech plugins are optional; without them the mic stays off.
-        sendJson(res, 200, { available: false })
-      }
+      // The speech plugins are optional; without them and Parakeet the mic stays off.
+      const catalog = await host.invoke('speech', 'catalog', {}).catch(() => undefined)
+      const provider = (catalog?.providers ?? []).find(p => p.id === catalog.defaultProvider) ?? (catalog?.providers ?? [])[0]
+      const listeners = [...(parakeet?.supported ? ['parakeet'] : []), ...(provider !== undefined ? ['dsh'] : [])]
+      sendJson(res, 200, {
+        available: listeners.length > 0,
+        listeners,
+        provider: parakeet?.supported ? 'parakeet' : provider?.id,
+        maxSeconds: parakeet?.supported ? 120 : catalog?.maxDurationSeconds,
+        maxBytes: parakeet?.supported ? 16 * 1024 * 1024 : catalog?.maxAudioBytes,
+      })
     },
 
     'POST dictation': async (req, res) => {
       const wav = await readBytes(req, 16 * 1024 * 1024)
       if (wav.length < 44) return sendJson(res, 400, { error: 'the recording is empty' })
-      const local = await parakeet?.transcribe(wav)
+      // The page says which recogniser the person chose; Parakeet unless they picked dsh's.
+      const listener = new URL(req.url ?? '/', 'http://duet.invalid').searchParams.get('listener')
+      const local = listener === 'dsh' ? undefined : await parakeet?.transcribe(wav)
       if (local !== undefined) return sendJson(res, 200, { text: local.trim() })
       const result = await host.invoke('speech', 'transcribe', { request: { audioBase64: wav.toString('base64') } })
       sendJson(res, 200, { text: typeof result?.text === 'string' ? result.text.trim() : '' })
@@ -662,7 +661,9 @@ export async function apply(ctx, config = {}) {
       if (typeof body.text !== 'string' || body.text.trim().length === 0) return sendJson(res, 400, { error: 'text is required' })
       const abort = new AbortController()
       res.on('close', () => { if (!res.writableEnded) abort.abort() })
-      const audio = await speaker.speak(body.text, abort.signal)
+      const speed = typeof body.speed === 'number' && body.speed >= 0.5 && body.speed <= 2 ? body.speed : undefined
+      const voice = typeof body.voice === 'string' && /^[A-Za-z]{2,20}_v3\.1$/.test(body.voice) ? body.voice : undefined
+      const audio = await speaker.speak(body.text, abort.signal, { voice, speed })
       if (audio === 'nothing') { res.statusCode = 204; return void res.end() }
       // No voice on this machine; the page uses the device's own.
       if (audio === undefined) return sendJson(res, 501, { error: 'this computer has no voice' })

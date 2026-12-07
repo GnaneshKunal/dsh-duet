@@ -6,6 +6,7 @@
 
 import { api } from './api'
 import { explain, toWav } from './dictation'
+import { voicePrefs } from './voiceprefs'
 
 export type VoicePhase =
   /** Waiting for the person to start talking. */
@@ -238,6 +239,7 @@ export class VoiceSession {
     if (!('speechSynthesis' in window)) return Promise.resolve()
     return new Promise<void>(resolve => {
       const utterance = new SpeechSynthesisUtterance(text)
+      utterance.rate = voicePrefs().speed
       utterance.onend = () => resolve()
       utterance.onerror = () => resolve()
       signal.addEventListener('abort', () => { speechSynthesis.cancel(); resolve() }, { once: true })
