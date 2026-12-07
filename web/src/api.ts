@@ -195,6 +195,7 @@ export const api = {
   pushInfo: () => request<{ publicKey: string; devices: number }>('GET', 'push'),
   pushSubscribe: (endpoint: string) => request<{ devices: number }>('POST', 'push/subscribe', { endpoint }),
   pushUnsubscribe: (endpoint: string) => request<{ devices: number }>('POST', 'push/unsubscribe', { endpoint }),
+  presence: (page: string, visible: boolean) => request<{ known: boolean }>('POST', 'presence', { page, visible }),
   pushTest: () => request<{ sent: number; devices: number }>('POST', 'push/test', {}),
   remote: () => request<Remote>('GET', 'remote'),
   setRemote: (on: boolean) => request<Remote>('POST', 'remote', { on }),
@@ -244,6 +245,6 @@ export const api = {
   made: () => request<{ files: MadeFile[] }>('GET', 'made'),
   madeUrl: (path: string, download = false) => `./api/made/file?path=${encodeURIComponent(path)}${download ? '&download=1' : ''}`,
   decide: (id: string, decision: 'allow' | 'reject') => request<{ ok: true }>('POST', `approvals/${id}`, { decision }),
-  streamUrl: './api/stream',
+  streamUrl: (page: string, visible: boolean) => `./api/stream?page=${encodeURIComponent(page)}&visible=${visible ? 1 : 0}`,
   eventsUrl: (kind: ThreadKind, id: string) => `./api/${kind}/${id}/events`,
 }

@@ -170,8 +170,10 @@ install button in a desktop browser's address bar.
 ## Notifications
 
 With permission, a hidden page shows a notification for a finished reply, a
-finished task or an approval request. When no page is connected the host sends
-a Web Push instead. The push carries no content; the service worker fetches the
+finished task or an approval request. Each open page tells the host whether it
+is on screen; when none is (no page open, or only tabs in the background), the
+host also sends a Web Push, so a Duet tab left open on the desktop does not
+keep the phone quiet. The push carries no content; the service worker fetches the
 text from your own host with the login cookie. Push needs HTTPS or localhost.
 
 ## How it is built

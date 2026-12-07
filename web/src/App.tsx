@@ -95,16 +95,24 @@ export function App() {
   // App-level updates: what is waiting on the person, across every channel.
   useEffect(() => {
     let source: EventSource | undefined
+    // The host pushes to the phone while no page is on screen, so each page
+    // says when it goes to the background and comes back.
+    const page = crypto.randomUUID?.() ?? String(Math.random()).slice(2)
+    // A phone freezes a hidden page without closing its connection. Hang up
+    // there; a desktop tab stays connected and only reports that it is hidden.
+    const phone = matchMedia('(pointer: coarse)').matches
     const connect = () => {
-      source = new EventSource(api.streamUrl)
+      source = new EventSource(api.streamUrl(page, !document.hidden))
+      // A reconnect reuses the first URL, so say again whether the page is on screen.
+      source.addEventListener('open', () => { if (!phone) void api.presence(page, !document.hidden).catch(() => {}) })
       listen(source)
     }
-    // A phone freezes a hidden page without closing its connection, and the
-    // host would keep sending here instead of pushing. Hang up when hidden.
-    const phone = matchMedia('(pointer: coarse)').matches
     const onVisibility = () => {
-      if (!phone) return
-      if (document.hidden) { source?.close(); source = undefined } else if (source === undefined) connect()
+      if (phone) {
+        if (document.hidden) { source?.close(); source = undefined } else if (source === undefined) connect()
+        return
+      }
+      void api.presence(page, !document.hidden).catch(() => {})
     }
     document.addEventListener('visibilitychange', onVisibility)
     connect()

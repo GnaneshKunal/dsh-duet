@@ -71,11 +71,13 @@ export async function apply(ctx, config = {}) {
   let pendingNotes = []
   /**
    * Tell the person something needs them or is ready. Open pages decide for
-   * themselves whether to show it; with no page connected, wake the phone.
+   * themselves whether to show it. When no page is on screen (none open, or
+   * only tabs in the background), also wake the phone.
    */
   function notify({ title, body, tag, target }) {
     const note = { id: randomUUID(), title, body: clip(plain(body ?? ''), 180), tag, target, time: Date.now() }
-    if (hub.size > 0) return hub.broadcast('notify', note)
+    if (hub.size > 0) hub.broadcast('notify', note)
+    if (hub.watched) return
     pendingNotes = [...pendingNotes.filter(n => n.tag !== tag), note].slice(-5)
     if (push.count > 0) void push.wake()
   }
@@ -643,6 +645,13 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 200, { devices: push.count })
     },
 
+    // An open page went to the background or came back.
+    'POST presence': async (req, res) => {
+      const body = await readJson(req)
+      if (typeof body.page !== 'string') return sendJson(res, 400, { error: 'page is required' })
+      sendJson(res, 200, { known: hub.setVisible(body.page, body.visible !== false) })
+    },
+
     'POST push/test': async (_req, res) => {
       pendingNotes = [...pendingNotes, { id: randomUUID(), title: 'Duet', body: 'Notifications are working on this device.', tag: 'duet-test', time: Date.now() }].slice(-5)
       const devices = push.count
@@ -746,8 +755,10 @@ export async function apply(ctx, config = {}) {
 
     'GET stream': async (req, res) => {
       const sse = openSse(req, res)
+      const params = new URL(req.url, 'http://duet.invalid').searchParams
+      const page = { id: params.get('page') ?? undefined, visible: params.get('visible') !== '0' }
       // Sent again on every reconnect, so a page that slept catches up by itself.
-      hub.add(sse, [['channels', channelList()], ['approvals', approvals.list()], ['tasks', taskList()], ['rev', Date.now()]])
+      hub.add(sse, [['channels', channelList()], ['approvals', approvals.list()], ['tasks', taskList()], ['rev', Date.now()]], page)
       await new Promise(resolve => sse.signal.addEventListener('abort', resolve, { once: true }))
     },
 
