@@ -105,6 +105,8 @@ Set these on the plugin's entry in the profile's `cordis.patch.yml`:
 | `workspacePath` | `~/.dsh/duet` (or `DSH_DUET_WORKSPACE`) | The folder all channels and tasks work in. |
 | `statePath` | `~/.dsh/state/duet` (or `DSH_DUET_STATE`) | Where channels, tasks and push subscriptions are kept. |
 | `voice` | `Samantha` | The macOS system voice used for spoken replies. |
+| `dictation` | `parakeet` | `parakeet` transcribes on this Mac with NVIDIA Parakeet; `dsh` always uses dsh's speech service. |
+| `parakeetModel` | `mlx-community/parakeet-tdt-0.6b-v2` | The Parakeet model to load. |
 | `speechKeyFile` | `<statePath>/openrouter.key` | An OpenRouter key for the expressive cloud voice. `DUET_OPENROUTER_API_KEY` in the environment wins over it. |
 | `cloudVoices` | Qwen 3.1 Flash, then Kokoro | The cloud voices to try in order: a list of `{ model, voice, tags, instructions }`. `tags: true` means the model performs `[laughing]` and the like. |
 | `pushContact` | `mailto:duet@example.com` | Contact address sent to push services (VAPID). |
@@ -132,8 +134,15 @@ signs the phone in.
 
 ## Dictation and voice
 
-Both need dsh's voice input bundle in the profile. The recogniser is whichever
-one the profile selects; with the local SenseVoice provider no audio leaves the
+On a Mac with Apple Silicon, speech is transcribed locally with NVIDIA
+Parakeet (TDT 0.6B v2) through `parakeet-mlx`: about a third fewer errors than
+SenseVoice in English, and a sentence takes around a tenth of a second. The
+host starts it with `uv` (which must be installed) and keeps it loaded; the
+first start downloads the model, about 600 MB. No audio leaves the computer.
+
+Elsewhere, or when Parakeet cannot start, dictation uses dsh's voice input
+bundle. The recogniser is whichever one the profile selects; with the local
+SenseVoice provider no audio leaves the
 computer. Without the bundle the microphone buttons stay disabled.
 
 **Dictation.** The page records the microphone, converts the recording to the

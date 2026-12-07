@@ -15,6 +15,7 @@ import { hostname, userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createSpeaker, untagged } from './src/host/speak.js'
+import { createParakeet } from './src/host/parakeet.js'
 import { ENTER_PAGE, createRemote } from './src/host/remote.js'
 import { createPush } from './src/host/push.js'
 import { createComputer } from './src/host/computer.js'
@@ -73,6 +74,15 @@ export async function apply(ctx, config = {}) {
       voices: Array.isArray(config.cloudVoices) && config.cloudVoices.length > 0 ? config.cloudVoices : undefined,
     },
   })
+  // Local speech-to-text with Parakeet on Apple Silicon; dsh's speech service
+  // (SenseVoice in most profiles) when it cannot run. `dictation: 'dsh'` turns it off.
+  const parakeet = config.dictation === 'dsh'
+    ? undefined
+    : createParakeet({ model: typeof config.parakeetModel === 'string' ? config.parakeetModel : undefined, logger })
+  if (parakeet?.supported) {
+    parakeet.warm()
+    ctx.effect(() => () => parakeet.stop(), 'duet: parakeet speech-to-text')
+  }
   const MAX_UPLOAD = 25 * 1024 * 1024
   /** Routes whose body is raw bytes rather than JSON. */
   const RAW_ROUTES = new Set(['uploads', 'dictation'])
@@ -617,9 +627,11 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 201, { path: `inbox/${name}`, name: given, size: bytes.length })
     },
 
-    // Dictation goes through dsh's speech service, with whatever recogniser
-    // the profile selected. The recording is not stored anywhere by Duet.
+    // Dictation uses Parakeet on this Mac when it can, otherwise dsh's speech
+    // service with whatever recogniser the profile selected. The recording is
+    // not stored anywhere by Duet.
     'GET dictation': async (_req, res) => {
+      if (parakeet?.supported) return sendJson(res, 200, { available: true, provider: 'parakeet', maxSeconds: 120, maxBytes: 16 * 1024 * 1024 })
       try {
         const catalog = await host.invoke('speech', 'catalog', {})
         const provider = (catalog.providers ?? []).find(p => p.id === catalog.defaultProvider) ?? (catalog.providers ?? [])[0]
@@ -638,6 +650,8 @@ export async function apply(ctx, config = {}) {
     'POST dictation': async (req, res) => {
       const wav = await readBytes(req, 16 * 1024 * 1024)
       if (wav.length < 44) return sendJson(res, 400, { error: 'the recording is empty' })
+      const local = await parakeet?.transcribe(wav)
+      if (local !== undefined) return sendJson(res, 200, { text: local.trim() })
       const result = await host.invoke('speech', 'transcribe', { request: { audioBase64: wav.toString('base64') } })
       sendJson(res, 200, { text: typeof result?.text === 'string' ? result.text.trim() : '' })
     },
