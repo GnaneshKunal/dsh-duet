@@ -13,7 +13,7 @@ interface Props {
   onSend: (text: string, options?: { mode?: SendMode }) => void
   onStop: () => void
   onVoice?: () => void
-  /** Voice mode is on in this conversation: the voice button ends it. */
+  /** Voice mode is on in this conversation: its own buttons sit beside the box, so the voice button steps aside. */
   voiceOn?: boolean
 }
 
@@ -141,7 +141,7 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
           ref={area}
           rows={1}
           value={text}
-          placeholder={placeholder}
+          placeholder={voiceOn ? 'Type instead' : placeholder}
           aria-label={placeholder}
           disabled={disabled}
           onChange={event => setText(event.target.value)}
@@ -152,7 +152,8 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
             }
           }}
         />
-        {(
+        {/* In voice mode the microphone is already listening; its mute sits beside the box. */}
+        {!voiceOn && (
           <button
             className="composer-icon"
             disabled={disabled || !dictation.available || dictation.state !== 'idle'}
@@ -165,11 +166,9 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
         )}
         {canSend || files.length > 0 ? (
           <button className="composer-go" aria-label="Send" disabled={!canSend} onClick={submit}><ArrowUp size={22} strokeWidth={2.2} /></button>
-        ) : voiceOn ? (
-          <button className="composer-go end-voice" aria-label="End voice mode" title="End voice mode" onClick={onVoice}><X size={22} strokeWidth={2.2} /></button>
         ) : running ? (
           <button className="composer-go" aria-label="Stop" onClick={onStop}><Square size={16} fill="currentColor" /></button>
-        ) : (
+        ) : voiceOn ? null : (
           <button
             className="composer-go"
             disabled={disabled || onVoice === undefined || !dictation.available}

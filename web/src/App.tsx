@@ -57,10 +57,12 @@ export function App() {
   const [taskId, setTaskId] = useState<string>()
   const [voice, setVoice] = useState<VoiceTarget>()
   const [voiceSlot, setVoiceSlot] = useState<HTMLElement | null>(null)
+  const [voiceControls, setVoiceControls] = useState<HTMLElement | null>(null)
   const voiceMode = useMemo(() => ({
     active: voice,
     toggle: (target: VoiceTarget) => setVoice(now => (now?.kind === target.kind && now.id === target.id ? undefined : target)),
     setSlot: setVoiceSlot,
+    setControls: setVoiceControls,
   }), [voice])
   const [sheet, setSheet] = useState(false)
   /** A workspace file opened from a link in a reply. */
@@ -288,6 +290,7 @@ export function App() {
               ? tasks.find(t => t.id === voice.id)?.title ?? 'Task'
               : channels.find(c => c.id === voice.id)?.main === false ? `#${channels.find(c => c.id === voice.id)?.name}` : 'Everything'}
             slot={voiceSlot}
+            controls={voiceControls}
             onOpen={() => openTarget({ kind: voice.kind === 'tasks' ? 'task' : 'channel', id: voice.id })}
             onClose={() => setVoice(undefined)}
           />

@@ -523,14 +523,13 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 .recording-time { min-width: 3ch; color: var(--soft); font-variant-numeric: tabular-nums; }
 .recording-note { color: var(--soft); }
 .composer-go.live { background: var(--red); color: #fff; }
-.composer-go.end-voice { background: var(--red); color: #fff; }
 /* The voice circle sits over the conversation: fade it out sooner behind it. */
 .dock:has(.voice) { background: linear-gradient(transparent, var(--bg) 9%); }
 
 /* ---------- voice mode ---------- */
 
 /* The bar makes the dock taller, so the conversation ends that much higher. */
-.scroll:has(+ .dock .voice) { padding-bottom: calc(var(--safe-bottom) + 340px); }
+.scroll:has(+ .dock .voice) { padding-bottom: calc(var(--safe-bottom) + 300px); }
 .voice {
   pointer-events: auto; position: relative;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -538,8 +537,14 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
   animation: fade 0.2s ease;
 }
 .voice .voice-orb { width: 72px; height: 72px; box-shadow: 0 0 0 calc(var(--level) * 16px) var(--hover), var(--lift); }
-.voice .voice-status { flex: none; width: 100%; text-align: center; }
-.voice .voice-mute { position: absolute; left: 12px; top: 28px; }
+.voice-error { max-width: 300px; margin: 0; color: var(--red); font-size: 14px; text-align: center; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* In voice mode the message box makes room for mute and end on its right. */
+.dock-row { display: flex; align-items: center; gap: 8px; max-width: 720px; margin: 0 auto; }
+.dock-row > .composer-wrap { flex: 1; min-width: 0; }
+.voice-controls { display: flex; gap: 8px; pointer-events: auto; }
+.voice-controls .voice-mute, .voice-controls .voice-end { width: 52px; height: 52px; box-shadow: var(--lift); }
+.voice-controls .voice-mute { background: var(--card); }
 .voice-orb {
   --level: 0;
   flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
@@ -582,7 +587,7 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
   .dock { padding-bottom: 22px; }
   .scroll { padding-top: 100px; padding-bottom: 120px; }
   .scroll:has(.page) { padding-bottom: 48px; }
-  .scroll:has(+ .dock .voice) { padding-bottom: 270px; }
+  .scroll:has(+ .dock .voice) { padding-bottom: 230px; }
   .orb { width: 52px; height: 52px; }
   .orb svg { width: 28px; height: 28px; }
   .topbar { padding-top: 14px; }

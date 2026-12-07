@@ -14,6 +14,8 @@ interface Props {
   where: string
   /** The bar's place in the open conversation; null while that conversation is not on screen. */
   slot: HTMLElement | null
+  /** The place beside the message box for mute and end; null with the bar. */
+  controls: HTMLElement | null
   /** Go back to the conversation. */
   onOpen: () => void
   onClose: () => void
@@ -66,7 +68,7 @@ function clauseEnd(text: string) {
   return end <= 140 ? end : 0
 }
 
-export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
+export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Props) {
   const { thread, send, stop } = useThread(kind, id)
   const [muted, setMuted] = useState(false)
   const [phase, setPhase] = useState<VoicePhase>('listening')
@@ -193,19 +195,22 @@ export function Voice({ kind, id, where, slot, onOpen, onClose }: Props) {
   )
   const endButton = <button className="voice-end" aria-label="End voice mode" onClick={onClose}><X size={20} /></button>
 
-  // With the conversation open: the circle in the middle above the message
-  // box, which ends voice mode from its own voice button.
+  // With the conversation open: just the circle above the message box, which
+  // shows by itself whether it listens, thinks or talks; mute and end sit
+  // beside the box. Words appear only for a problem; screen readers get them all.
   if (slot !== null) {
-    return createPortal(
-      <div className="voice" role="group" aria-label="Voice mode">
-        {muteButton}
-        {orbButton(34)}
-        <div className="voice-status" role="status" aria-live="polite">
-          <b>{label}</b>
-          <span>{hint}</span>
-        </div>
-      </div>,
-      slot,
+    return (
+      <>
+        {createPortal(
+          <div className="voice" role="group" aria-label="Voice mode">
+            {orbButton(34)}
+            <div className="voice-status visually-hidden" role="status" aria-live="polite">{label}. {hint}</div>
+            {error !== undefined && <p className="voice-error" role="alert">{error}</p>}
+          </div>,
+          slot,
+        )}
+        {controls !== null && createPortal(<>{muteButton}{endButton}</>, controls)}
+      </>
     )
   }
 
