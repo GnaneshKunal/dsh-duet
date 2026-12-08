@@ -278,13 +278,15 @@ Open the printed login URL once, then go to `/duet/` on that host.
 ## Releasing
 
 Every push and pull request is built by `.github/workflows/ci.yml`. To publish
-a version, set it in `package.json`, commit, then push a matching tag:
+a version, set it in `package.json`, write its notes in
+`docs/releases/v<version>.md`, commit, then push a matching tag:
 
     git tag v0.1.0 && git push origin v0.1.0
 
 `.github/workflows/release.yml` checks the tag against `package.json`, builds
 the web app, publishes `@gnanesh/dsh-duet` to npm with provenance and creates
-the GitHub release. It needs a repository secret named `NPM_TOKEN` holding an
+the GitHub release, with the notes file as its text (or GitHub's generated list
+when there is none). It needs a repository secret named `NPM_TOKEN` holding an
 npm automation token that may publish to the `@gnanesh` scope.
 A version already published by hand (`npm publish --access public`) is skipped,
 and the tag then only creates the GitHub release.
