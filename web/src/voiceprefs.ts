@@ -36,7 +36,7 @@ export const EFFORTS: { value: VoiceEffort; label: string }[] = [
   { value: 'off', label: 'Off' },
   { value: 'low', label: 'Low' },
   { value: 'medium', label: 'Medium' },
-  { value: 'same', label: 'As typed' },
+  { value: 'same', label: 'Typed' },
 ]
 
 /** How long a quiet moment ends your turn. */

@@ -15,9 +15,10 @@ DeepSeek or any other company. It is early (`0.1.0`) and built against one dsh
 version, `0.2.3-alpha.4`.
 
 <p>
-  <img src="docs/screenshots/f1-chat.png" width="190" alt="The #f1 channel: a question about the day's race and the agent's sourced answer" />
+  <img src="docs/screenshots/f1-chat.png" width="190" alt="The #f1 channel: a spoken back-and-forth about the next season's first race" />
   <img src="docs/screenshots/channel-list.png" width="190" alt="The channel list: Everything, f1, hip-hop, kanye and ai" />
-  <img src="docs/screenshots/voice-mode.png" width="190" alt="Voice mode: a listening bar above the message box, with mute and end buttons" />
+  <img src="docs/screenshots/voice-mode.png" width="190" alt="Voice mode in #f1: the circle floats above a shorter message box, with mute and end beside it" />
+  <img src="docs/screenshots/voice-settings.png" width="190" alt="The account menu's voice settings: speech to text, voice, speaking speed, thinking, pause and fill the silence" />
   <img src="docs/screenshots/task-list.png" width="190" alt="The Tasks tab with one task ready for review" />
   <img src="docs/screenshots/made-file.png" width="190" alt="The Make tab showing a finished table of 2026 race winners" />
 </p>
@@ -158,7 +159,7 @@ care for speed:
 
 | Setting | Default | What it does |
 |---|---|---|
-| Thinking in voice mode | Low | Reasoning effort for spoken turns: Off, Low, Medium, or the same as typed turns. A typed turn puts the session's own effort back. |
+| Thinking in voice mode | Low | Reasoning effort for spoken turns: Off, Low, Medium, or Typed (the same as typed turns). A typed turn puts the session's own effort back. |
 | Pause that ends your turn | 0.6 s | How long a quiet moment must last before what you said is sent. |
 | Fill the silence | On | Says "lemme think", "one sec" or similar as soon as you stop, and "still on it" when the agent has been quiet for six seconds (at most twice per answer). The phrases are rendered once and cached. |
 | Turbo web search | On | Asks the agent to call Parallel's `web_search` in turbo mode (about 0.2 s). This needs `x-parallel-mcp-config: {"web_search":{"model_choice":["mode"]}}` on the Parallel MCP server in the profile. |
