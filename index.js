@@ -28,6 +28,9 @@ import { openSse, readBytes, readJson, sendJson, serveStatic } from './src/host/
 import { seedWorkspace } from './src/host/seed.js'
 import { Store, dshHome } from './src/host/store.js'
 import { registerTaskTool } from './src/host/tasktool.js'
+import { createTracker } from './src/host/track.js'
+import { createSuggestions } from './src/host/suggest.js'
+import { STARTERS, isQuietReply, timing } from './src/host/routines.js'
 import { RULES_END, RULES_START, TASK_UPDATE, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
@@ -49,7 +52,11 @@ export async function apply(ctx, config = {}) {
     ? config.statePath
     : join(dshHome(), 'state', 'duet')
   const store = await new Store(join(statePath, 'state.json')).load()
-  await seedWorkspace(workspacePath)
+  const sections = await seedWorkspace(workspacePath, store.state.agentsSections)
+  if (sections.length !== (store.state.agentsSections ?? []).length) {
+    store.state.agentsSections = sections
+    await store.save()
+  }
   const host = createHostApi({
     gateway: ctx.get('typertGateway'),
     connection: ctx.get('connection'),
@@ -158,6 +165,8 @@ export async function apply(ctx, config = {}) {
     if (store.patchTask(id, patch) !== undefined) hub.broadcast('tasks', taskList())
   }
 
+  const tracker = createTracker({ store, onChange: () => hub.broadcast('items', tracker.list()) })
+
   /** Latest reply per channel in the turn that is running. */
   const channelReply = new Map()
   /** Channels whose agent is in a turn right now; not worth persisting. */
@@ -185,7 +194,7 @@ export async function apply(ctx, config = {}) {
       case 'turn/end': {
         const since = activeSteps.get(session.id)?.since
         activeSteps.delete(session.id)
-        if (since !== undefined) void claimMade(ownerOf(session.id).channelId, since)
+        if (since !== undefined) void claimMade(ownerOf(session.id), since)
       }
     }
   })
@@ -194,14 +203,15 @@ export async function apply(ctx, config = {}) {
    * Files in made/ carry no author, so a file written or changed while a
    * thread's turn ran is filed under that thread's channel.
    */
-  async function claimMade(channelId, since) {
+  async function claimMade({ channelId, taskId }, since) {
     const owners = store.state.madeOwners ??= {}
+    // Also the task, so a file can lead back to the thread that made it.
+    const tasks = store.state.madeTasks ??= {}
     let changed = false
     for (const file of await made.list()) {
-      if (file.modifiedAt >= since - 1000 && owners[file.path] !== channelId) {
-        owners[file.path] = channelId
-        changed = true
-      }
+      if (file.modifiedAt < since - 1000) continue
+      if (owners[file.path] !== channelId) { owners[file.path] = channelId; changed = true }
+      if (taskId !== undefined && tasks[file.path] !== taskId) { tasks[file.path] = taskId; changed = true }
     }
     if (!changed) return
     await store.save()
@@ -249,7 +259,8 @@ export async function apply(ctx, config = {}) {
         channelReply.delete(channel.id)
         // The agent already sent its own notification this turn: one is enough.
         const notified = alerted.delete(channel.id)
-        if (reply !== undefined && !notified && event.data?.reason?.kind === 'completed') {
+        // A routine that found nothing says so in the chat and does not wake the phone.
+        if (reply !== undefined && !notified && !isQuietReply(reply) && event.data?.reason?.kind === 'completed') {
           notify({
             title: channel.main ? 'Duet' : `#${channel.name}`,
             body: reply,
@@ -415,20 +426,66 @@ export async function apply(ctx, config = {}) {
 
   const isChannelSession = sessionId => store.channels.some(c => c.sessionId === sessionId)
   /** Create a channel, from the page or from the agent. Names are unique, ignoring case. */
-  async function createChannel({ name: rawName, firstMessage }) {
+  async function createChannel({ name: rawName, firstMessage, rules }) {
     const channelName = String(rawName ?? '').trim().replace(/^#+/, '').slice(0, 60)
     if (channelName.length === 0) throw new Error('name is required')
     const existing = store.channels.find(c => c.name.toLowerCase() === channelName.toLowerCase())
     if (existing !== undefined) return { channel: publicChannel(existing), existing: true }
     const sessionId = await host.createSession(`Duet · ${channelName}`)
     const channel = await store.addChannel({ name: channelName, sessionId })
+    if (typeof rules === 'string' && rules.trim().length > 0) await store.updateChannel(channel.id, { rules: rules.trim().slice(0, MAX_RULES) })
     taskTool.refresh(sessionId)
     pushChannels()
-    if (firstMessage !== undefined) await host.prompt(sessionId, firstMessage)
+    if (firstMessage !== undefined) {
+      const ruled = withRules(channel, firstMessage)
+      await host.prompt(sessionId, ruled.text)
+      ruled.delivered()
+    }
     return { channel: publicChannel(channel), existing: false }
   }
 
-  const taskTool = await registerTaskTool(ctx, { isChannelSession, startTask, createChannel, alert }).catch(error => {
+  /**
+   * Something the channel's agent should know at its next turn, such as the
+   * person's answer to a card. It rides in front of their next message; it
+   * does not start a turn by itself.
+   */
+  function tellChannel(channelId, line) {
+    const channel = store.channel(channelId)
+    if (channel === undefined) return
+    channel.notes = [...(channel.notes ?? []), line].slice(-8)
+    void store.save()
+  }
+  /** The person's time zone as their page last reported it; the host's own until then. */
+  const timeZone = () => store.state.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
+  function noteTimeZone(value) {
+    if (typeof value !== 'string' || value.length === 0 || value === store.state.timeZone) return
+    store.state.timeZone = value
+    void store.save()
+  }
+
+  /** Schedule an instruction that arrives in a channel on its own. */
+  async function addRoutine({ title, prompt, time, days, channelId, clientTimeZone }) {
+    noteTimeZone(clientTimeZone)
+    const channel = store.channel(channelId) ?? await ensureMain()
+    const entry = await host.invoke('schedule', 'create', {
+      request: {
+        title: String(title).trim().slice(0, 120),
+        prompt,
+        timing: timing({ time, days, timeZone: timeZone() }),
+        target: { kind: 'session', sessionId: channel.sessionId },
+      },
+    })
+    pushRev()
+    return entry
+  }
+
+  const suggestions = createSuggestions({
+    store, tracker, startTask, createChannel, addRoutine, timeZone, tellChannel,
+    onChange: () => hub.broadcast('suggestions', suggestions.list()),
+  })
+
+  const isTaskSession = sessionId => store.taskBySession(sessionId) !== undefined
+  const taskTool = await registerTaskTool(ctx, { isChannelSession, isTaskSession, startTask, createChannel, alert, tracker, suggestions, ownerOf }).catch(error => {
     // Chat still works without it; tasks can be added from the Tasks tab.
     logger.warn(`duet: start_task tool unavailable (${error instanceof Error ? error.message : String(error)})`)
     return { refresh() {} }
@@ -536,14 +593,17 @@ export async function apply(ctx, config = {}) {
         const text = typeof body.text === 'string' ? body.text.trim() : ''
         if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
         const voice = body.voice === true
+        noteTimeZone(body.timeZone)
+        // What happened in the app since the agent's last turn here, such as answered cards.
+        const news = kind === 'channels' && thread.notes?.length > 0 ? thread.notes : undefined
         const ruled = withRules(kind === 'channels' ? thread : undefined, text, {
-          note: voice ? voiceNote({
+          note: [voice ? voiceNote({
             ack: body.ack === true,
             turbo: body.turbo === true,
             // What of the interrupted reply they heard, kept short and on one line.
             cutIn: typeof body.cutIn === 'string' ? body.cutIn.replace(/\s+/g, ' ').replace(/"/g, "'").slice(-600) : undefined,
             steer: body.mode === 'steer',
-          }) : undefined,
+          }) : '', news === undefined ? '' : `Since your last reply here: ${news.join(' ')}`].filter(Boolean).join('\n\n') || undefined,
         })
         // A voice turn may think less; any other turn gets its usual effort back.
         const effort = voice && EFFORTS.has(body.effort) ? body.effort : undefined
@@ -554,6 +614,10 @@ export async function apply(ctx, config = {}) {
           clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
         })
         ruled.delivered()
+        if (news !== undefined) {
+          thread.notes = (thread.notes ?? []).filter(line => !news.includes(line))
+          void store.save()
+        }
         // A session with no live agent yet gets one from the prompt; choose its effort now.
         if (!chosen) chooseEffort(thread.sessionId, effort)
         sendJson(res, 202, receipt)
@@ -633,7 +697,7 @@ export async function apply(ctx, config = {}) {
       const text = typeof body.text === 'string' ? body.text.trim() : ''
       if (text.length === 0) return sendJson(res, 400, { error: 'text is required' })
       const task = await startTask({
-        title: clip(text, 90),
+        title: clip(typeof body.title === 'string' && body.title.trim().length > 0 ? body.title : text, 90),
         text,
         channelId: body.channelId,
         clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
@@ -656,8 +720,79 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 200, { ok: true })
     },
 
+    // Tracked items: lines to keep in view. The list itself travels on the stream.
+    'PATCH items/:id': async (req, res, [id]) => {
+      const body = await readJson(req)
+      // An empty due from the page clears the date; a missing one leaves it alone.
+      const item = await tracker.update(id, { title: body.title, due: body.due === null ? '' : body.due, note: body.note, done: body.done })
+      if (item === undefined) return sendJson(res, 404, { error: 'no such item' })
+      sendJson(res, 200, { item })
+    },
+
+    'DELETE items/:id': async (_req, res, [id]) => {
+      if (!await tracker.remove(id)) return sendJson(res, 404, { error: 'no such item' })
+      sendJson(res, 200, { ok: true })
+    },
+
+    // Hand a tracked item to the agent: it becomes a task, and stays tracked until checked off.
+    'POST items/:id/task': async (req, res, [id]) => {
+      const body = await readJson(req)
+      const item = tracker.get(id)
+      if (item === undefined) return sendJson(res, 404, { error: 'no such item' })
+      const text = [
+        item.title,
+        item.due === undefined ? '' : `It is due ${item.due}.`,
+        item.source.length > 0 ? `It came from ${item.source}.` : '',
+        item.note,
+        'Do as much of this as you can yourself. Put any finished file in made/. End with what is done and what is still left for the person.',
+      ].filter(Boolean).join('\n\n')
+      const task = await startTask({
+        title: clip(item.title, 90),
+        text,
+        channelId: item.channelId,
+        clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+      })
+      await tracker.update(item.id, { taskId: task.id })
+      sendJson(res, 201, { task })
+    },
+
+    // The person's answer to a card. Accepting a "do" card starts its task.
+    'POST suggestions/:id': async (req, res, [id]) => {
+      const body = await readJson(req)
+      if (body.decision !== 'accept' && body.decision !== 'dismiss') return sendJson(res, 400, { error: 'decision must be accept or dismiss' })
+      const result = await suggestions.decide(id, body.decision === 'accept', { clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined })
+      if (result === undefined) return sendJson(res, 404, { error: 'this suggestion is no longer waiting' })
+      sendJson(res, 200, result)
+    },
+
     'GET routines': async (_req, res) => {
       sendJson(res, 200, { routines: await routineList() })
+    },
+
+    // Routines offered for one tap. One that is already scheduled is marked, not offered twice.
+    'GET routines/starters': async (_req, res) => {
+      const live = new Set((await routineList()).map(r => r.id))
+      const added = store.state.starters ?? {}
+      sendJson(res, 200, {
+        starters: STARTERS.map(({ kind, title, about, time, days }) => ({ kind, title, about, time, days, added: live.has(added[kind]) })),
+      })
+    },
+
+    'POST routines/starters': async (req, res) => {
+      const body = await readJson(req)
+      const starter = STARTERS.find(s => s.kind === body.kind)
+      if (starter === undefined) return sendJson(res, 404, { error: 'no such routine' })
+      const entry = await addRoutine({
+        title: starter.title,
+        prompt: starter.prompt,
+        time: typeof body.time === 'string' && body.time.length > 0 ? body.time : starter.time,
+        days: starter.days,
+        channelId: body.channelId,
+        clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+      })
+      store.state.starters = { ...(store.state.starters ?? {}), [starter.kind]: entry?.id }
+      await store.save()
+      sendJson(res, 201, { routines: await routineList() })
     },
 
     'POST routines/:id': async (req, res, [id]) => {
@@ -886,7 +1021,15 @@ export async function apply(ctx, config = {}) {
 
     'GET made': async (_req, res) => {
       const owners = store.state.madeOwners ?? {}
-      sendJson(res, 200, { files: (await made.list()).map(file => ({ ...file, channelId: owners[file.path] })) })
+      const makers = store.state.madeTasks ?? {}
+      sendJson(res, 200, {
+        files: (await made.list()).map(file => ({
+          ...file,
+          channelId: owners[file.path],
+          // Only while that task is still in the list: a removed one has no thread to open.
+          taskId: store.task(makers[file.path]) === undefined ? undefined : makers[file.path],
+        })),
+      })
     },
 
     'GET made/file': async (req, res) => {
@@ -901,7 +1044,7 @@ export async function apply(ctx, config = {}) {
       const params = new URL(req.url, 'http://duet.invalid').searchParams
       const page = { id: params.get('page') ?? undefined, visible: params.get('visible') !== '0' }
       // Sent again on every reconnect, so a page that slept catches up by itself.
-      hub.add(sse, [['channels', channelList()], ['approvals', approvals.list()], ['tasks', taskList()], ['rev', Date.now()]], page)
+      hub.add(sse, [['channels', channelList()], ['approvals', approvals.list()], ['tasks', taskList()], ['items', tracker.list()], ['suggestions', suggestions.list()], ['rev', Date.now()]], page)
       await new Promise(resolve => sse.signal.addEventListener('abort', resolve, { once: true }))
     },
 

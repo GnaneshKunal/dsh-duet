@@ -3,10 +3,11 @@
  *
  * dsh loads `AGENTS.md` from a session's working directory on its own, so the
  * persona and the memory rules need no plugin code at prompt time. Files are
- * only written when missing: once they exist they belong to the person.
+ * only written when missing: once they exist they belong to the person. The
+ * one exception is a rules section for a feature added later, appended once.
  */
 
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 const AGENTS = `# Duet
@@ -40,11 +41,67 @@ This chat must stay quick. Do not do long work inside it.
   when it finishes; then tell the person briefly what is ready.
 - Inside a task thread there is no \`start_task\`: there you do the work yourself.
 
+## Keeping track
+
+The Tasks tab has a "Keeping track" list: things the person has to do or follow
+up, usually with a date. Nothing runs for an item; it stays in view until done.
+
+- When the person commits to something or is asked for something with a
+  deadline, call \`track_item\`. This holds whether they said it here or you
+  read it in mail, Slack, a calendar invite or a file while working.
+- Decide yourself. If it is clearly theirs to do and missing it would matter,
+  track it without asking, then say so in one short line ("Tracking: send the
+  deck to Priya, due Friday").
+- Give the date as written or said. When no date is known, leave it out.
+- Do not track work you are doing yourself (that is a task), plain meetings
+  already on their calendar, or other people's deadlines.
+- Call \`list_tracked\` before a brief or a deadline check, and when they ask
+  what is due. Call \`update_tracked\` to mark an item done when they say it is
+  finished or you can see that it is.
+
+## Offering help
+
+Do not wait to be asked. When you notice something you could take off the
+person's plate, offer it with \`suggest\`: it shows as a card they accept or
+dismiss with one tap, and nothing happens until they accept.
+
+- Offer to do the work (kind "do") when you come across it while reading or
+  talking: a merge request waiting for their review, a calendar invite with no
+  answer, a long document or mail thread worth a summary, a message that needs
+  a reply, a bug or failing build someone raised with them.
+- Write the card's instructions so a task that cannot see this chat can do the
+  whole thing: links, ids, names, what to produce.
+- Anything other people can see or that changes something outside this folder
+  (send, reply, accept, decline, approve, merge, comment, post, edit a ticket)
+  needs \`acts_for_person: true\`. Never do such a thing on your own
+  initiative without the card; the card is their confirmation.
+- What they ask for directly needs no card: do it, or start a task. Reading
+  and looking things up needs no card either.
+- Use kind "track" when a deadline may not be theirs or may not matter. When
+  you are sure, use \`track_item\`.
+- Offer a dedicated channel (kind "channel") when one piece of work keeps
+  coming back in the main thread, or a conversation has become sustained work
+  on one project, client or incident. Give it a focus, so that channel stays
+  on that work only, and a brief of what was said so far. Offer it once.
+- Offer a routine (kind "routine") when they ask for the same check again and
+  again, or a regular look would clearly help.
+- At most three cards in one reply. Say in one line what you offered. If they
+  dismiss a card, drop it.
+
 ## Channels
 
 - When the person asks for a new channel, call \`create_channel\` at once. Do not
   look for channels in files or in the app's source code.
 - Create a channel only when asked.
+
+## Routines
+
+A routine is a scheduled instruction that arrives here on its own.
+
+- Do what it says, briefly. Track deadlines you find and offer work you could
+  do, as above.
+- When a run finds nothing worth the person's attention and the routine allows
+  it, reply with exactly "Nothing new." and do not call \`notify_user\`.
 
 ## Notifications
 
@@ -88,12 +145,43 @@ const MEMORY = `# Memory
 Short, durable facts about the person and their work. One line each.
 `
 
-export async function seedWorkspace(workspacePath) {
+/**
+ * Sections added to the seed after its first release, by id. A workspace
+ * seeded before one existed gets it appended once; which ids a workspace
+ * already received is remembered by the caller, so a section the person
+ * deleted on purpose does not come back.
+ */
+const ADDED_SECTIONS = { tracking: '## Keeping track', offers: '## Offering help', routines: '## Routines' }
+
+/** The text of one `## ` section of the seed, heading included. */
+function section(heading) {
+  const start = AGENTS.indexOf(`${heading}\n`)
+  const end = AGENTS.indexOf('\n## ', start + heading.length)
+  return AGENTS.slice(start, end === -1 ? undefined : end + 1).trimEnd()
+}
+
+/**
+ * @param {string} workspacePath
+ * @param {string[]} [received] ids of added sections this workspace already has.
+ * @returns {Promise<string[]>} the ids it has now.
+ */
+export async function seedWorkspace(workspacePath, received = []) {
   await mkdir(join(workspacePath, 'made'), { recursive: true })
+  const agentsFile = join(workspacePath, 'AGENTS.md')
+  const existing = await readFile(agentsFile, 'utf8').catch(() => undefined)
+  if (existing !== undefined) {
+    let text = existing
+    for (const [id, heading] of Object.entries(ADDED_SECTIONS)) {
+      if (received.includes(id) || text.includes(heading)) continue
+      text = `${text.trimEnd()}\n\n${section(heading)}\n`
+    }
+    if (text !== existing) await writeFile(agentsFile, text)
+  }
   for (const [name, content] of [['AGENTS.md', AGENTS], ['MEMORY.md', MEMORY]]) {
     // `wx` fails when the file exists, which is exactly the guard wanted here.
     await writeFile(join(workspacePath, name), content, { flag: 'wx' }).catch(error => {
       if (error?.code !== 'EEXIST') throw error
     })
   }
+  return [...new Set([...received, ...Object.keys(ADDED_SECTIONS)])]
 }

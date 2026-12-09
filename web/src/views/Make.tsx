@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, Braces, Download, File, FileText, Globe, Image, Presentation, SquarePen, Table } from 'lucide-react'
-import { api, type MadeFile } from '../api'
+import { useEffect, useState, type FormEvent } from 'react'
+import { ArrowLeft, ArrowUp, Braces, Download, File, FileText, Globe, Image, MessageSquare, Presentation, SquarePen, Table } from 'lucide-react'
+import { api, type MadeFile, type Task } from '../api'
+import { Dots } from '../components/Glyphs'
 import { Prose } from '../components/Prose'
 import { useBack } from '../touch'
 
@@ -15,10 +16,52 @@ function size(bytes: number) {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
 
-export function Make({ refreshKey, scopeId }: { refreshKey: number; scopeId?: string }) {
+/** What the box at the bottom can make, and what the task is told for each. */
+const FORMS = [
+  { id: 'brief', label: 'Brief', ask: 'Write a brief: one page, the conclusion first, then the few facts that support it, with sources. Save it as a Markdown file in made/.' },
+  { id: 'comparison', label: 'Comparison', ask: 'Write a comparison: a table of the options against the criteria that matter, then a short recommendation. Save it as a Markdown file in made/.' },
+  { id: 'plan', label: 'Plan', ask: 'Write a plan: the goal, the steps in order with owners and dates where known, the risks, and the first thing to do. Save it as a Markdown file in made/.' },
+  { id: 'sheet', label: 'Sheet', ask: 'Build a sheet: one row per item, clear column headers, no merged or decorative rows. Save it as a CSV file in made/.' },
+  { id: 'summary', label: 'Summary', ask: 'Write a summary: what it says in five lines or fewer, then decisions, open questions and what is asked of the person. Save it as a Markdown file in made/.' },
+] as const
+
+interface Props {
+  refreshKey: number
+  scopeId?: string
+  /** Channel new work is filed under. */
+  channelId?: string
+  tasks: Task[]
+  onOpenTask: (id: string) => void
+}
+
+export function Make({ refreshKey, scopeId, channelId, tasks, onOpenTask }: Props) {
   const [allFiles, setFiles] = useState<MadeFile[]>()
   const [error, setError] = useState<string>()
   const [open, setOpen] = useState<MadeFile>()
+  const [form, setForm] = useState<(typeof FORMS)[number]['id']>('brief')
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  /** Tasks started from this box, so their progress shows here until the file lands. */
+  const [started, setStarted] = useState<string[]>([])
+
+  async function make(event: FormEvent) {
+    event.preventDefault()
+    const about = text.trim()
+    if (about.length === 0 || busy) return
+    const chosen = FORMS.find(f => f.id === form)!
+    setBusy(true)
+    setError(undefined)
+    try {
+      const { task } = await api.createTask(`${about}\n\n${chosen.ask} Use a clear file name. End with the file name and two lines on what is in it.`, channelId, `${chosen.label}: ${about}`)
+      setStarted(current => [...current, task.id])
+      setText('')
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(false)
+    }
+  }
+  const making = tasks.filter(task => task.status === 'working' && started.includes(task.id))
 
   // Finished work lands here when a task or chat turn ends, so reload then.
   useEffect(() => {
@@ -30,18 +73,36 @@ export function Make({ refreshKey, scopeId }: { refreshKey: number; scopeId?: st
 
   const files = scopeId === undefined ? allFiles : allFiles?.filter(file => file.channelId === scopeId)
 
-  if (open !== undefined) return <Viewer file={open} onBack={() => setOpen(undefined)} />
+  if (open !== undefined) {
+    return <Viewer file={open} onBack={() => setOpen(undefined)} onOpenTask={open.taskId === undefined ? undefined : () => onOpenTask(open.taskId!)} />
+  }
 
   return (
+    <>
     <div className="scroll">
       <div className="page">
         <div className="page-head"><h1>Make</h1></div>
         {error !== undefined && <p className="notice" role="alert">{error}</p>}
-        {files !== undefined && files.length === 0 && (
+        {making.length > 0 && (
+          <ul className="tasks making">
+            {making.map(task => (
+              <li key={task.id}>
+                <button className="task" onClick={() => onOpenTask(task.id)}>
+                  <span className="task-icon working"><Dots /></span>
+                  <span className="task-body">
+                    <span className="task-title">{task.title}</span>
+                    <span className="task-sub"><b data-status="working">Making</b>{task.note.length > 0 && <> · {task.note}</>}</span>
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {files !== undefined && files.length === 0 && making.length === 0 && (
           <div className="empty">
             <SquarePen size={28} strokeWidth={1.6} />
             <h2>Nothing made yet</h2>
-            <p>{scopeId === undefined ? 'Finished work, such as briefs, sheets and pages, collects here when a task saves it.' : 'Nothing was made in this channel yet. Open Everything to see all files.'}</p>
+            <p>{scopeId === undefined ? 'Pick what you want below and say what it is about. Finished briefs, sheets and summaries collect here.' : 'Nothing was made in this channel yet. Open Everything to see all files.'}</p>
           </div>
         )}
         <ul className="made">
@@ -60,6 +121,24 @@ export function Make({ refreshKey, scopeId }: { refreshKey: number; scopeId?: st
         </ul>
       </div>
     </div>
+    <div className="dock">
+      <div className="dock-chips" role="radiogroup" aria-label="What to make">
+        {FORMS.map(f => (
+          <button key={f.id} role="radio" aria-checked={form === f.id} onClick={() => setForm(f.id)}>{f.label}</button>
+        ))}
+      </div>
+      <form className="composer" onSubmit={make}>
+        <input
+          value={text}
+          placeholder={`A ${form} about…`}
+          aria-label={`What the ${form} is about`}
+          disabled={busy}
+          onChange={event => setText(event.target.value)}
+        />
+        <button className="composer-go" type="submit" aria-label={`Make the ${form}`} disabled={busy || text.trim().length === 0}><ArrowUp size={22} strokeWidth={2.2} /></button>
+      </form>
+    </div>
+    </>
   )
 }
 
@@ -73,9 +152,11 @@ export function fileFromPath(path: string): MadeFile {
   return { path, name, kind, viewable: TEXT.test(name) || PICTURE.test(name), size: 0, modifiedAt: 0 }
 }
 
-export function Viewer({ file, onBack, url = api.madeUrl, backLabel = 'Back to Make' }: {
+export function Viewer({ file, onBack, onOpenTask, url = api.madeUrl, backLabel = 'Back to Make' }: {
   file: MadeFile
   onBack: () => void
+  /** Open the thread of the task that made this file, to ask for changes there. */
+  onOpenTask?: () => void
   url?: (path: string, download?: boolean) => string
   backLabel?: string
 }) {
@@ -105,7 +186,8 @@ export function Viewer({ file, onBack, url = api.madeUrl, backLabel = 'Back to M
           <div className="task-bar-title">{file.name}</div>
           <div className="task-sub">{LABELS[file.kind]}{file.size > 0 && <> · {size(file.size)} · {dateFormat.format(file.modifiedAt)}</>}</div>
         </div>
-        <a className="mini quiet" href={url(file.path, true)} download={file.name}><Download size={14} /> Download</a>
+        {onOpenTask !== undefined && <button className="mini quiet" onClick={onOpenTask}><MessageSquare size={14} /> Ask for changes</button>}
+        <a className="mini quiet" href={url(file.path, true)} download={file.name} aria-label="Download"><Download size={14} />{onOpenTask === undefined && ' Download'}</a>
       </div>
       <div className="scroll">
         <div className="page">

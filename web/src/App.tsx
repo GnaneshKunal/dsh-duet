@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Laptop, ListChecks, MessageCircle, SlidersHorizontal, SquarePen } from 'lucide-react'
-import { ApiError, api, type Approval, type Bootstrap, type Channel, type Note, type Task } from './api'
+import { ApiError, api, type Approval, type Bootstrap, type Channel, type Note, type Suggestion, type Task, type TrackedItem } from './api'
 import { showNote, useNotifications, type NotifyState } from './notify'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
@@ -13,7 +13,7 @@ import { VoiceMode, type VoiceTarget } from './voicemode'
 import { SEND_MODES, sendMode, setSendMode } from './sendmode'
 import { EFFORTS, LISTENERS, PAUSES, SPEEDS, VOICES, setVoicePrefs, voicePrefs, type VoiceEffort, type VoicePrefs } from './voiceprefs'
 import { claimIntent, haptic, setBadge, transition } from './native'
-import { Tasks } from './views/Tasks'
+import { Tasks, isDue } from './views/Tasks'
 import { Make, Viewer, fileFromPath } from './views/Make'
 import { FileLinks } from './components/Prose'
 import { Computer } from './views/Computer'
@@ -54,6 +54,8 @@ export function App() {
   const [account, setAccount] = useState(false)
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [tasks, setTasks] = useState<Task[]>(() => recall<Task[]>('tasks') ?? [])
+  const [items, setItems] = useState<TrackedItem[]>(() => recall<TrackedItem[]>('items') ?? [])
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [taskId, setTaskId] = useState<string>()
   const [voice, setVoice] = useState<VoiceTarget>()
   const [voiceSlot, setVoiceSlot] = useState<HTMLElement | null>(null)
@@ -147,6 +149,8 @@ export function App() {
     source.addEventListener('notify', event => { if (document.hidden) void showNote(JSON.parse((event as MessageEvent<string>).data) as Note) })
     source.addEventListener('approvals', event => setApprovals(JSON.parse((event as MessageEvent<string>).data) as Approval[]))
     source.addEventListener('tasks', event => setTasks(JSON.parse((event as MessageEvent<string>).data) as Task[]))
+    source.addEventListener('suggestions', event => setSuggestions(JSON.parse((event as MessageEvent<string>).data) as Suggestion[]))
+    source.addEventListener('items', event => setItems(JSON.parse((event as MessageEvent<string>).data) as TrackedItem[]))
     source.addEventListener('channels', event => { setChannels(JSON.parse((event as MessageEvent<string>).data) as Channel[]); setSynced(true) })
     source.addEventListener('open', () => setOffline(false))
     source.addEventListener('error', () => { if (!document.hidden) setOffline(true) })
@@ -176,6 +180,7 @@ export function App() {
   // Keep the lists for the next launch.
   useEffect(() => { if (boot !== undefined && channels.length > 0) remember('boot', { ...boot, channels }) }, [boot, channels])
   useEffect(() => { remember('tasks', tasks) }, [tasks])
+  useEffect(() => { remember('items', items) }, [items])
 
   const channel = useMemo(() => channels.find(c => c.id === channelId), [channels, channelId])
 
@@ -200,6 +205,7 @@ export function App() {
   const unreadCount = channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).length
   const waitingCount = tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
     + approvals.filter(a => a.taskId === undefined).length
+    + items.filter(isDue).length + suggestions.length
   useEffect(() => { setBadge(unreadCount + waitingCount) }, [unreadCount, waitingCount])
 
   const openChannel = useCallback((id: string) => {
@@ -232,7 +238,11 @@ export function App() {
   // the main thread shows everything.
   const scopeId = channel !== undefined && !channel.main ? channel.id : undefined
   const scopedTasks = scopeId === undefined ? tasks : tasks.filter(t => t.channelId === scopeId)
+  const scopedSuggestions = scopeId === undefined ? suggestions : suggestions.filter(s => s.channelId === scopeId)
+  const scopedItems = scopeId === undefined ? items : items.filter(i => i.channelId === scopeId)
+  // Also what is due: a tracked item counts from the day it is due until it is checked off.
   const attention = scopedTasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
+    + scopedItems.filter(isDue).length + scopedSuggestions.length
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
   const unread = new Set(channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).map(c => c.id))
   const go = (id: Tab) => {
@@ -346,11 +356,16 @@ export function App() {
               ? 'This channel is empty. Say what it is for, and what you want handled here.'
               : 'Message it like you would a person. It works on this machine and tells you when something is ready.'}
             approvals={approvals.filter(a => a.channelId === channel?.id && a.taskId === undefined)}
+            suggestions={suggestions.filter(s => s.channelId === channel?.id)}
+            onChannel={openChannel}
           />
         )}
         {linked === undefined && tab === 'tasks' && (
           <Tasks
             tasks={scopedTasks}
+            items={scopedItems}
+            suggestions={scopedSuggestions}
+            onChannel={openChannel}
             scopeId={scopeId}
             channels={channels}
             rev={rev}
@@ -360,7 +375,15 @@ export function App() {
             onOpen={setTaskId}
           />
         )}
-        {linked === undefined && tab === 'make' && <Make refreshKey={rev} scopeId={scopeId} />}
+        {linked === undefined && tab === 'make' && (
+          <Make
+            refreshKey={rev}
+            scopeId={scopeId}
+            channelId={channelId}
+            tasks={scopedTasks}
+            onOpenTask={id => { setTaskId(id); go('tasks') }}
+          />
+        )}
         {linked === undefined && tab === 'computer' && (
           <Computer
             machine={boot.machine}
