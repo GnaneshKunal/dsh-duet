@@ -1,0 +1,5 @@
+// Signing values live in Local.xcconfig, which is not committed.
+// Copy Local.example.xcconfig to Local.xcconfig and fill it in.
+DEVELOPMENT_TEAM =
+BUNDLE_ID = dev.example.duet
+#include? "Local.xcconfig"

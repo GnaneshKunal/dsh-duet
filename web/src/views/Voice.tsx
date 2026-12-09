@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { keepAwake } from '../native'
+import { keepsMicInBackground, onHangUp, shellDebug, shellLog, showVoice } from '../shell'
 import { createPortal } from 'react-dom'
 import { Mic, MicOff, X } from 'lucide-react'
 import type { ThreadKind } from '../api'
@@ -133,9 +134,10 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
   // voice mode pauses on the way out and picks up again on the way back. The
   // agent keeps working meanwhile: its reply stays in the chat, and the host
   // sends it as a notification since no page is on screen. A desktop tab keeps
-  // its microphone in the background, so it carries on there.
+  // its microphone in the background, so it carries on there, and so does the
+  // iPhone app.
   useEffect(() => {
-    if (!matchMedia('(pointer: coarse)').matches) return
+    if (keepsMicInBackground || !matchMedia('(pointer: coarse)').matches) return
     const onVisibility = () => {
       const voice = session.current
       if (voice === undefined) return
@@ -149,6 +151,19 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
     document.addEventListener('visibilitychange', onVisibility)
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
+
+  // In the iPhone app, voice mode shows on the Lock Screen and in the Dynamic
+  // Island, with a button there to end it.
+  useEffect(() => showVoice({ phase, where, muted }), [phase, where, muted])
+  useEffect(() => () => showVoice('ended'), [])
+  useEffect(() => {
+    if (!shellDebug) return
+    const timer = setInterval(() => shellLog({ hidden: document.hidden, ...session.current?.probe() }), 2000)
+    return () => clearInterval(timer)
+  }, [])
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => onHangUp(() => close.current()), [])
 
   /** Stop following the current answer, and stop the agent if it is still working on it. */
   function abandon() {

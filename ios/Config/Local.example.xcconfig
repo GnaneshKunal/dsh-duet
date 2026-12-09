@@ -1,0 +1,5 @@
+// Your Apple team ID: Xcode > Settings > Accounts, or the "OU" of your
+// "Apple Development" certificate in Keychain Access.
+DEVELOPMENT_TEAM = ABCDE12345
+// Any bundle ID nobody else has used.
+BUNDLE_ID = com.yourname.duet

@@ -112,9 +112,20 @@ export class VoiceSession {
 
   constructor(private readonly callbacks: Callbacks) {}
 
+  private probed = { frames: 0, peak: 0 }
+
+  /** For finding out why a phone stops hearing: what the microphone delivered since the last call. */
+  probe() {
+    const track = this.stream?.getAudioTracks()[0]
+    const seen = { ...this.probed, phase: this.phase, context: this.context?.state, track: track === undefined ? 'none' : `${track.readyState}${track.muted ? ' muted' : ''}` }
+    this.probed = { frames: 0, peak: 0 }
+    return seen
+  }
+
   /** Must be called from a tap: phones only start audio on a gesture. */
   async start() {
     try {
+      audioSession('play-and-record')
       this.context = new AudioContext()
       await this.context.resume()
       await this.openMic()
@@ -214,6 +225,8 @@ export class VoiceSession {
     let sum = 0
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
     const rms = Math.sqrt(sum / samples.length)
+    this.probed.frames++
+    if (rms > this.probed.peak) this.probed.peak = rms
     const ms = samples.length / this.context.sampleRate * 1000
     if (this.phase !== 'speaking') this.callbacks.onLevel(Math.min(1, rms * 7))
 
@@ -492,5 +505,18 @@ export class VoiceSession {
     this.closeMic()
     void this.context?.close().catch(() => {})
     this.context = undefined
+    audioSession('auto')
   }
+}
+
+/**
+ * Say what kind of sound the page makes (Safari 16.4+). A two-way session is
+ * what lets the iPhone app keep listening and talking with another app on
+ * screen: WebKit pauses any other page's audio the moment it is hidden.
+ */
+function audioSession(type: 'play-and-record' | 'auto') {
+  try {
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+    if (session !== undefined) session.type = type
+  } catch { /* not this browser */ }
 }
