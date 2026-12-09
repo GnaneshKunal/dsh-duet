@@ -229,7 +229,9 @@ export const api = {
   restartConnector: (name: string) => request<{ ok: boolean }>('POST', `connectors/${encodeURIComponent(name)}/restart`, {}),
   dictation: () => request<{ available: boolean; maxSeconds?: number; listeners?: string[] }>('GET', 'dictation'),
   transcribe: async (wav: Blob) => {
-    const response = await fetch(`api/dictation?listener=${encodeURIComponent(voicePrefs().listener)}`, {
+    const { listener, terms } = voicePrefs()
+    const query = new URLSearchParams({ listener, ...(listener === 'cloud' && terms.trim().length > 0 ? { terms } : {}) })
+    const response = await fetch(`api/dictation?${query}`, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'content-type': 'application/octet-stream' },

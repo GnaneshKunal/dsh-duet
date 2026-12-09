@@ -147,6 +147,14 @@ bundle. The recogniser is whichever one the profile selects; with the local
 SenseVoice provider no audio leaves the
 computer. Without the bundle the microphone buttons stay disabled.
 
+With an OpenRouter key set (the same one the cloud voice uses), voice settings
+also offer **Cloud** speech-to-text: Microsoft MAI-Transcribe 2.5, about $0.10
+an hour of talking and a second slower than Parakeet, but it keeps to your
+words with people talking nearby, where Parakeet loses some. Its "Words to
+expect" field takes names and terms it should spell your way. The recording
+goes to OpenRouter only while Cloud is chosen; if it fails, Parakeet answers
+instead. `cloudListener` in the bundle config picks another OpenRouter model.
+
 **Dictation.** The page records the microphone, converts the recording to the
 16 kHz mono WAV that dsh's `speech.transcribe` expects, and puts the recognised
 words into the draft. Recordings are limited by the profile's speech settings

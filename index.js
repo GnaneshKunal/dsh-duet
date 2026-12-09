@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createSpeaker, untagged } from './src/host/speak.js'
 import { createParakeet } from './src/host/parakeet.js'
+import { createCloudListener, parseTerms } from './src/host/listen.js'
 import { ENTER_PAGE, createRemote } from './src/host/remote.js'
 import { createPush } from './src/host/push.js'
 import { createComputer } from './src/host/computer.js'
@@ -60,17 +61,18 @@ export async function apply(ctx, config = {}) {
   // saved as a file in the state folder (kept out of the workspace, so the
   // agent cannot read it).
   const speechKeyFile = typeof config.speechKeyFile === 'string' ? config.speechKeyFile : join(statePath, 'openrouter.key')
+  const openRouterKey = async () => {
+    const fromEnv = process.env.DUET_OPENROUTER_API_KEY?.trim()
+    if (fromEnv) return fromEnv
+    const saved = (await readFile(speechKeyFile, 'utf8').catch(() => '')).trim()
+    return saved.length > 0 ? saved : undefined
+  }
   const speaker = createSpeaker({
     textToSpeech: () => ctx.get('textToSpeech'),
     voice: config.voice,
     logger,
     cloud: {
-      key: async () => {
-        const fromEnv = process.env.DUET_OPENROUTER_API_KEY?.trim()
-        if (fromEnv) return fromEnv
-        const saved = (await readFile(speechKeyFile, 'utf8').catch(() => '')).trim()
-        return saved.length > 0 ? saved : undefined
-      },
+      key: openRouterKey,
       voices: Array.isArray(config.cloudVoices) && config.cloudVoices.length > 0 ? config.cloudVoices : undefined,
     },
   })
@@ -83,6 +85,13 @@ export async function apply(ctx, config = {}) {
     parakeet.warm()
     ctx.effect(() => () => parakeet.stop(), 'duet: parakeet speech-to-text')
   }
+  // Speech-to-text through OpenRouter, with the same key: the person's choice
+  // when Parakeet struggles (noise, names). `cloudListener` picks the model.
+  const cloudListener = createCloudListener({
+    key: openRouterKey,
+    model: typeof config.cloudListener === 'string' ? config.cloudListener : undefined,
+    logger,
+  })
   const MAX_UPLOAD = 25 * 1024 * 1024
   /** Routes whose body is raw bytes rather than JSON. */
   const RAW_ROUTES = new Set(['uploads', 'dictation'])
@@ -694,21 +703,28 @@ export async function apply(ctx, config = {}) {
       // The speech plugins are optional; without them and Parakeet the mic stays off.
       const catalog = await host.invoke('speech', 'catalog', {}).catch(() => undefined)
       const provider = (catalog?.providers ?? []).find(p => p.id === catalog.defaultProvider) ?? (catalog?.providers ?? [])[0]
-      const listeners = [...(parakeet?.supported ? ['parakeet'] : []), ...(provider !== undefined ? ['dsh'] : [])]
+      const cloud = await cloudListener.available()
+      const listeners = [...(parakeet?.supported ? ['parakeet'] : []), ...(cloud ? ['cloud'] : []), ...(provider !== undefined ? ['dsh'] : [])]
       sendJson(res, 200, {
         available: listeners.length > 0,
         listeners,
         provider: parakeet?.supported ? 'parakeet' : provider?.id,
-        maxSeconds: parakeet?.supported ? 120 : catalog?.maxDurationSeconds,
-        maxBytes: parakeet?.supported ? 16 * 1024 * 1024 : catalog?.maxAudioBytes,
+        maxSeconds: parakeet?.supported || cloud ? 120 : catalog?.maxDurationSeconds,
+        maxBytes: parakeet?.supported || cloud ? 16 * 1024 * 1024 : catalog?.maxAudioBytes,
       })
     },
 
     'POST dictation': async (req, res) => {
       const wav = await readBytes(req, 16 * 1024 * 1024)
       if (wav.length < 44) return sendJson(res, 400, { error: 'the recording is empty' })
-      // The page says which recogniser the person chose; Parakeet unless they picked dsh's.
-      const listener = new URL(req.url ?? '/', 'http://duet.invalid').searchParams.get('listener')
+      // The page says which recogniser the person chose; Parakeet unless they
+      // picked the cloud or dsh's. When the cloud fails, Parakeet stands in.
+      const params = new URL(req.url ?? '/', 'http://duet.invalid').searchParams
+      const listener = params.get('listener')
+      if (listener === 'cloud') {
+        const text = await cloudListener.transcribe(wav, { terms: parseTerms(params.get('terms')) })
+        if (text !== undefined) return sendJson(res, 200, { text })
+      }
       const local = listener === 'dsh' ? undefined : await parakeet?.transcribe(wav)
       if (local !== undefined) return sendJson(res, 200, { text: local.trim() })
       const result = await host.invoke('speech', 'transcribe', { request: { audioBase64: wav.toString('base64') } })

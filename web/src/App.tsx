@@ -462,6 +462,19 @@ function VoiceRows() {
               <button key={option.id} role="radio" aria-checked={prefs.listener === option.id} onClick={() => change({ listener: option.id })}>{option.label}</button>
             ))}
           </div>
+          {prefs.listener === 'cloud' && (
+            <label className="field">
+              <span>Words to expect: names and terms it should spell your way, separated by commas.</span>
+              <input
+                value={prefs.terms}
+                placeholder="Priya, Tailscale, dsh"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                onChange={event => change({ terms: event.target.value })}
+              />
+            </label>
+          )}
         </div>
       )}
       <div className="popover-block">

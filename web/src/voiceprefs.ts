@@ -4,10 +4,11 @@
  * quickly. Kept on this device.
  */
 
-export type Listener = 'parakeet' | 'dsh'
+export type Listener = 'parakeet' | 'cloud' | 'dsh'
 
 export const LISTENERS: { id: Listener; label: string; hint: string }[] = [
-  { id: 'parakeet', label: 'Parakeet', hint: 'NVIDIA Parakeet on the computer: most accurate, about a tenth of a second.' },
+  { id: 'parakeet', label: 'Parakeet', hint: 'NVIDIA Parakeet on the computer: free and instant, but loses words in noise.' },
+  { id: 'cloud', label: 'Cloud', hint: 'Microsoft MAI-Transcribe through OpenRouter: holds up with people talking nearby, and spells your names right. About a second slower; around 10¢ an hour of talking.' },
   { id: 'dsh', label: 'SenseVoice', hint: "dsh's own recogniser, as the profile sets it up." },
 ]
 
@@ -57,10 +58,12 @@ export interface VoicePrefs {
   ack: boolean
   /** Ask the agent for turbo web search on voice turns. */
   turbo: boolean
+  /** Names and words the cloud listener should expect, comma-separated. */
+  terms: string
 }
 
 const KEY = 'duet:voice'
-const DEFAULTS: VoicePrefs = { listener: 'parakeet', voice: 'Luna_v3.1', speed: 1, effort: 'low', pause: 600, ack: true, turbo: true }
+const DEFAULTS: VoicePrefs = { listener: 'parakeet', voice: 'Luna_v3.1', speed: 1, effort: 'low', pause: 600, ack: true, turbo: true, terms: '' }
 
 export function voicePrefs(): VoicePrefs {
   try {
@@ -73,6 +76,7 @@ export function voicePrefs(): VoicePrefs {
       pause: PAUSES.some(p => p.value === saved.pause) ? saved.pause as number : DEFAULTS.pause,
       ack: typeof saved.ack === 'boolean' ? saved.ack : DEFAULTS.ack,
       turbo: typeof saved.turbo === 'boolean' ? saved.turbo : DEFAULTS.turbo,
+      terms: typeof saved.terms === 'string' ? saved.terms.slice(0, 2000) : DEFAULTS.terms,
     }
   } catch {
     return DEFAULTS
