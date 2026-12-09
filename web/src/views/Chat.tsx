@@ -2,7 +2,8 @@ import { haptic } from '../native'
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
 import { FileText } from 'lucide-react'
-import { api, type Approval, type ThreadKind } from '../api'
+import { api, type Approval, type Suggestion, type ThreadKind } from '../api'
+import { SuggestionCard } from '../components/SuggestionCard'
 import { isImage, shortName, splitAttachments } from '../attachments'
 import { Composer } from '../components/Composer'
 import { Dots } from '../components/Glyphs'
@@ -20,9 +21,13 @@ interface Props {
   emptyTitle: string
   emptyText: string
   approvals: Approval[]
+  /** What the agent offered in this conversation and the person has not answered. */
+  suggestions?: Suggestion[]
+  /** Open a channel that an accepted suggestion just created. */
+  onChannel?: (id: string) => void
 }
 
-export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }: Props) {
+export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, suggestions = [], onChannel }: Props) {
   const { thread, send, stop } = useThread(kind, id)
   const voiceMode = useContext(VoiceMode)
   /** Voice mode is running in this very conversation. */
@@ -35,7 +40,7 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
     const element = scroller.current
     // While talking nobody is scrolling by hand, so the newest words always stay in view.
     if (element !== null && (pinned.current || voice)) element.scrollTop = element.scrollHeight
-  }, [thread.items, thread.streaming, thread.running, approvals.length, voice])
+  }, [thread.items, thread.streaming, thread.running, approvals.length, suggestions.length, voice])
 
   useEffect(() => { pinned.current = true }, [kind, id])
 
@@ -80,6 +85,9 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals }
           )}
 
           {approvals.map(approval => <ApprovalCard key={approval.id} approval={approval} />)}
+
+          {/* Offers wait until the reply that explains them has landed. */}
+          {!thread.running && suggestions.map(suggestion => <SuggestionCard key={suggestion.id} suggestion={suggestion} onChannel={onChannel} />)}
 
           {thread.running && thread.streaming.length === 0 && approvals.length === 0 && (
             <div className="working" role="status">

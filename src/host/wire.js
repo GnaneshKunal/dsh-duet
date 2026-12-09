@@ -11,6 +11,9 @@ const MAX_LABEL = 140
 /** First line of a note the plugin sends into a channel on the person's behalf; never shown as a message. */
 export const TASK_UPDATE = '[Duet task update]'
 
+/** First line of the brief a suggested channel starts from; the page shows the agent's answer, not the brief. */
+export const CHANNEL_BRIEF = '[Duet channel brief]'
+
 // A channel's standing rules ride in front of the person's next message,
 // between these two lines. The agent reads them; the page cuts them out.
 export const RULES_START = '[Duet channel rules]'
@@ -51,6 +54,14 @@ export function toolLabel(name, rawArgs) {
       return `Start task: ${pick('title') ?? ''}`.trim()
     case 'create_channel':
       return `Create channel: #${pick('name') ?? ''}`
+    case 'suggest':
+      return `Suggest: ${pick('title') ?? ''}`.trim()
+    case 'track_item':
+      return `Track: ${pick('title') ?? ''}`.trim()
+    case 'list_tracked':
+      return 'Check what is being tracked'
+    case 'update_tracked':
+      return args.done === true ? 'Mark a tracked item done' : 'Update a tracked item'
     case 'skill':
       return `Skill: ${pick('name') ?? ''}`.trim()
     default: {
@@ -74,7 +85,7 @@ function compactEvent(event) {
       // Only what the person typed; injected context shares this event type.
       if (data?.source?.kind !== 'user') return undefined
       const text = stripRules(textOf(data.content))
-      if (text.length === 0 || text.startsWith(TASK_UPDATE)) return undefined
+      if (text.length === 0 || text.startsWith(TASK_UPDATE) || text.startsWith(CHANNEL_BRIEF)) return undefined
       return { ...base, id: data.id, rpcId: data.source.rpcId, text }
     }
     case 'assistant/message': {

@@ -16,7 +16,7 @@ export function dshHome() {
   return typeof fromEnv === 'string' && fromEnv.length > 0 ? fromEnv : join(homedir(), '.dsh')
 }
 
-const EMPTY = { version: 1, workspaceId: undefined, channels: [], tasks: [] }
+const EMPTY = { version: 1, workspaceId: undefined, channels: [], tasks: [], items: [], suggestions: [] }
 
 export class Store {
   /** @param {string} file absolute path of the state file. */
@@ -31,7 +31,7 @@ export class Store {
       const parsed = JSON.parse(await readFile(this.file, 'utf8'))
       if (parsed !== null && typeof parsed === 'object' && Array.isArray(parsed.channels)) {
         this.state = { ...structuredClone(EMPTY), ...parsed }
-        if (!Array.isArray(this.state.tasks)) this.state.tasks = []
+        for (const key of ['tasks', 'items', 'suggestions']) if (!Array.isArray(this.state[key])) this.state[key] = []
       }
     } catch (error) {
       if (error?.code !== 'ENOENT') throw error
@@ -101,6 +101,56 @@ export class Store {
     this.state.tasks.splice(index, 1)
     await this.save()
     return true
+  }
+
+  /** Things the person is keeping track of: a title, maybe a due date. No agent runs for these. */
+  get items() { return this.state.items }
+
+  /** Find by id, or by the short prefix the agent is shown. */
+  item(id) {
+    if (typeof id !== 'string' || id.length < 6) return undefined
+    return this.state.items.find(i => i.id === id) ?? this.state.items.find(i => i.id.startsWith(id))
+  }
+
+  async addItem({ title, due, note = '', source = '', channelId }) {
+    const now = Date.now()
+    const item = { id: randomUUID(), title, due, note, source, channelId, status: 'open', createdAt: now, updatedAt: now }
+    this.state.items.push(item)
+    await this.save()
+    return item
+  }
+
+  async patchItem(id, patch) {
+    const item = this.item(id)
+    if (item === undefined) return undefined
+    Object.assign(item, patch, { updatedAt: Date.now() })
+    await this.save()
+    return item
+  }
+
+  async removeItem(id) {
+    const index = this.state.items.findIndex(i => i.id === id)
+    if (index === -1) return false
+    this.state.items.splice(index, 1)
+    await this.save()
+    return true
+  }
+
+  /** What the agent offered: open cards, plus recent answers so an idea is not raised twice. */
+  get suggestions() { return this.state.suggestions }
+
+  suggestion(id) { return this.state.suggestions.find(s => s.id === id) }
+
+  async addSuggestion(fields) {
+    const suggestion = { id: randomUUID(), status: 'open', createdAt: Date.now(), ...fields }
+    this.state.suggestions.push(suggestion)
+    const answered = this.state.suggestions.filter(s => s.status !== 'open')
+    if (answered.length > 80) {
+      const drop = new Set(answered.slice(0, answered.length - 80).map(s => s.id))
+      this.state.suggestions = this.state.suggestions.filter(s => !drop.has(s.id))
+    }
+    await this.save()
+    return suggestion
   }
 
   async removeChannel(id) {

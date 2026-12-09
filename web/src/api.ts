@@ -60,6 +60,43 @@ export interface Task {
   updatedAt: number
 }
 
+/** Something the person keeps in view until it is done. No agent runs for it. */
+export interface TrackedItem {
+  id: string
+  title: string
+  /** `2026-12-19`, or `2026-12-19T17:00` when a time is known. */
+  due?: string
+  note: string
+  /** Where it came from, such as "Slack #payments"; empty when the person added it. */
+  source: string
+  channelId?: string
+  /** The task this item was handed to, when it was. */
+  taskId?: string
+  status: 'open' | 'done'
+  createdAt: number
+  updatedAt: number
+}
+
+/** Something the agent offers; nothing happens until the person accepts. */
+export interface Suggestion {
+  id: string
+  /** do: carry out a piece of work as a task. track: keep a deadline in view. */
+  kind: 'do' | 'track' | 'channel' | 'routine'
+  title: string
+  why: string
+  /** channel: the name it would get. */
+  name?: string
+  /** routine: when it would run, such as "Weekdays at 08:30". */
+  when?: string
+  channelId?: string
+  createdAt: number
+  due?: string
+  source: string
+  detail: string
+  /** The work acts in the person's name (sends, accepts, merges), so accepting takes two taps. */
+  acts: boolean
+}
+
 export interface MadeFile {
   path: string
   name: string
@@ -69,6 +106,8 @@ export interface MadeFile {
   modifiedAt: number
   /** The channel whose work produced the file, when known. */
   channelId?: string
+  /** The task that made it, while that task is still in the list. */
+  taskId?: string
 }
 
 export interface Routine {
@@ -80,6 +119,18 @@ export interface Routine {
   lastAt?: string
   channelId?: string
   taskId?: string
+}
+
+/** A routine offered for one tap. */
+export interface Starter {
+  kind: string
+  title: string
+  about: string
+  /** Default clock time, 24-hour. */
+  time: string
+  days: string
+  /** Already scheduled. */
+  added: boolean
 }
 
 export interface ThreadRef { kind: 'task' | 'channel'; id: string; title: string }
@@ -200,10 +251,18 @@ export const api = {
     timeZone,
   }),
   cancel: (kind: ThreadKind, id: string) => request<{ ok: true }>('POST', `${kind}/${id}/cancel`, {}),
-  createTask: (text: string, channelId?: string) => request<{ task: Task }>('POST', 'tasks', { text, channelId, timeZone }),
+  createTask: (text: string, channelId?: string, title?: string) => request<{ task: Task }>('POST', 'tasks', { text, channelId, title, timeZone }),
   setTaskStatus: (id: string, status: 'done' | 'review') => request<{ task: Task }>('POST', `tasks/${id}/status`, { status }),
   removeTask: (id: string) => request<{ ok: true }>('DELETE', `tasks/${id}`, {}),
+  updateItem: (id: string, patch: { done?: boolean; title?: string; due?: string | null; note?: string }) => request<{ item: TrackedItem }>('PATCH', `items/${id}`, patch),
+  removeItem: (id: string) => request<{ ok: true }>('DELETE', `items/${id}`, {}),
+  /** Hand a tracked item to the agent as a task. */
+  itemToTask: (id: string) => request<{ task: Task }>('POST', `items/${id}/task`, { timeZone }),
+  decideSuggestion: (id: string, decision: 'accept' | 'dismiss') =>
+    request<{ ok: true; taskId?: string; itemId?: string; channelId?: string }>('POST', `suggestions/${id}`, { decision, timeZone }),
   routines: () => request<{ routines: Routine[] }>('GET', 'routines'),
+  starters: () => request<{ starters: Starter[] }>('GET', 'routines/starters'),
+  addStarter: (kind: string, time: string, channelId?: string) => request<{ routines: Routine[] }>('POST', 'routines/starters', { kind, time, channelId, timeZone }),
   routineAction: (id: string, action: 'pause' | 'resume' | 'run' | 'delete') =>
     request<{ routines: Routine[] }>('POST', `routines/${encodeURIComponent(id)}`, { action }),
   pushInfo: () => request<{ publicKey: string; devices: number }>('GET', 'push'),

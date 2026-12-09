@@ -30,7 +30,31 @@ const NOTIFY_DESCRIPTION = [
   'Write the message as the notification text: one or two short sentences, the point first.',
 ].join(' ')
 
-export async function registerTaskTool(ctx, { isChannelSession, startTask, createChannel, alert }) {
+export const TRACK_TOOL = 'track_item'
+export const TRACKED_TOOL = 'list_tracked'
+export const UPDATE_TRACKED_TOOL = 'update_tracked'
+/** Shown in channels and in task threads: a task that reads Slack or mail meets deadlines too. */
+export const SUGGEST_TOOL = 'suggest'
+const TRACK_TOOLS = [TRACK_TOOL, TRACKED_TOOL, UPDATE_TRACKED_TOOL, SUGGEST_TOOL]
+
+const SUGGEST_DESCRIPTION = [
+  'Offer the person something as a card they accept or dismiss with one tap. Nothing happens until they accept.',
+  'kind "do": you offer to carry out a piece of work for them. Use it whenever you notice something you could take off their plate that they did not ask for: review a merge request they were asked to review, accept or decline a calendar invite, summarise a long document or mail thread, draft a reply, fix or investigate a technical problem that came up. When they accept, it runs as a task with your instructions.',
+  'Set acts_for_person to true when the work does anything other people can see or that changes something outside this folder: sending or replying, accepting or declining an invite, approving, merging or commenting on a merge request, posting, creating or editing a ticket or shared document. The card then asks them to confirm. NEVER do such a thing on your own initiative without this card.',
+  'kind "track": offer to keep a deadline in view when you are not sure it is theirs or that it matters. When you are sure, call track_item directly instead.',
+  'kind "channel": offer a dedicated channel when one piece of work keeps coming back in the main thread, or a conversation here has turned into sustained work on one project, client or incident. Give name, focus (what the channel is only for) and, in instructions, a brief of everything said so far that the new channel needs.',
+  'kind "routine": offer a scheduled check when the person asks for the same thing repeatedly or would clearly benefit from a regular look (a daily queue, a weekly report). Give time, days and, in instructions, what to check and report at each run.',
+  'Do not use a card for what the person just asked you to do (do it, or start_task), or for reading and looking things up (just do those). At most three cards in one reply, the most useful first.',
+].join(' ')
+
+const TRACK_DESCRIPTION = [
+  'Add one line to the "Keeping track" list in the person\'s Tasks tab: something they have to do or follow up, usually with a date. Nothing runs for it; it stays in view until it is checked off.',
+  'Call it when the person commits to something or is asked for something with a deadline, whether they said it here or you read it in mail, Slack, a calendar invite or a document while working.',
+  'Decide yourself: if it is clearly theirs to do and missing it would matter, track it without asking, then say so in one short line.',
+  'Do not track work you are about to do yourself (use start_task for that), things already on their calendar as plain meetings, or other people\'s deadlines.',
+].join(' ')
+
+export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, startTask, createChannel, alert, tracker, suggestions, ownerOf }) {
   const [{ defineTool }, { AgentToolRegistry }] = await Promise.all([
     hostImport('@deepseek-ai/dsh-tools'),
     hostImport('@deepseek-ai/dsh-tools/pipeline'),
@@ -42,7 +66,9 @@ export async function registerTaskTool(ctx, { isChannelSession, startTask, creat
   const sync = agent => {
     const sessionId = agent?.session?.id
     if (typeof sessionId !== 'string') return
-    registry.set(agent, isChannelSession(sessionId) ? [TOOL_NAME, CHANNEL_TOOL, NOTIFY_TOOL] : [])
+    registry.set(agent, isChannelSession(sessionId)
+      ? [TOOL_NAME, CHANNEL_TOOL, NOTIFY_TOOL, ...TRACK_TOOLS]
+      : isTaskSession(sessionId) ? TRACK_TOOLS : [])
   }
 
   ctx.effect(() => registry.register(defineTool({
@@ -115,6 +141,92 @@ export async function registerTaskTool(ctx, { isChannelSession, startTask, creat
       return `Notification sent (${reached}). Do not repeat it in a second notification.`
     },
   })), 'duet: notify_user tool')
+
+  /** The Duet thread a tracking call came from; these tools exist nowhere else. */
+  const duetOwner = (exec, tool) => {
+    const owner = ownerOf(exec.agent?.session?.id)
+    if (owner === undefined) throw new Error(`${tool} is only available in Duet`)
+    return owner
+  }
+  const text = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }
+
+  ctx.effect(() => registry.register(defineTool({
+    name: TRACK_TOOL,
+    description: TRACK_DESCRIPTION,
+    parameters: {
+      title: { type: 'string', required: true, description: 'What has to happen, under 80 characters, starting with a verb: "Send the pricing deck to Priya".' },
+      due: { type: 'string', description: 'When it is due, in the person\'s time zone: "2026-12-19", or "2026-12-19T17:00" when a time was given. Leave out when no date is known; do not guess one.' },
+      source: { type: 'string', description: 'Where it came from, a few words: "Slack #payments", "mail from Priya", "chat".' },
+      note: { type: 'string', description: 'Optional. One line of context the title does not carry: who asked, what "done" means.' },
+    },
+    output: text,
+    async execute(args, exec) {
+      const owner = duetOwner(exec, TRACK_TOOL)
+      const { item, existing } = await tracker.add({ title: args.title, due: args.due, source: args.source, note: args.note, channelId: owner.channelId })
+      const when = item.due === undefined ? 'no due date' : `due ${item.due}`
+      return existing
+        ? `Already tracked as "${item.title}" (${when}, id ${item.id.slice(0, 8)}); nothing was added.`
+        : `Tracking "${item.title}" (${when}, id ${item.id.slice(0, 8)}). Tell the person in one short line that you are tracking it.`
+    },
+  })), 'duet: track_item tool')
+
+  ctx.effect(() => registry.register(defineTool({
+    name: TRACKED_TOOL,
+    description: 'Read the "Keeping track" list: every open item with its id, due date and source, soonest first. Call it before a brief or a deadline check, and when the person asks what is due or what they are tracking.',
+    parameters: {},
+    output: text,
+    async execute(_args, exec) {
+      duetOwner(exec, TRACKED_TOOL)
+      return tracker.describe()
+    },
+  })), 'duet: list_tracked tool')
+
+  ctx.effect(() => registry.register(defineTool({
+    name: UPDATE_TRACKED_TOOL,
+    description: 'Change one tracked item: mark it done when the person says it is finished or you can see that it is, or correct its title, due date or note. Take the id from list_tracked.',
+    parameters: {
+      id: { type: 'string', required: true, description: 'The item id from list_tracked or track_item.' },
+      done: { type: 'boolean', description: 'true marks it done; false reopens it.' },
+      title: { type: 'string', description: 'A corrected title.' },
+      due: { type: 'string', description: 'A new due date, "2026-12-19" or "2026-12-19T17:00".' },
+      note: { type: 'string', description: 'A replacement note.' },
+    },
+    output: text,
+    async execute(args, exec) {
+      duetOwner(exec, UPDATE_TRACKED_TOOL)
+      const item = await tracker.update(String(args.id ?? '').trim(), { done: args.done, title: args.title, due: args.due, note: args.note })
+      if (item === undefined) return `No tracked item has the id ${args.id}. Call list_tracked for the current ids.`
+      return item.status === 'done' ? `Marked "${item.title}" done.` : `Updated "${item.title}" (${item.due === undefined ? 'no due date' : `due ${item.due}`}).`
+    },
+  })), 'duet: update_tracked tool')
+
+  ctx.effect(() => registry.register(defineTool({
+    name: SUGGEST_TOOL,
+    description: SUGGEST_DESCRIPTION,
+    parameters: {
+      kind: { type: 'string', required: true, description: '"do" to offer to carry out work, "track" to offer to keep a deadline in view, "channel" to offer a dedicated channel, "routine" to offer a scheduled check.' },
+      title: { type: 'string', required: true, description: 'What the card offers, under 70 characters, starting with a verb: "Review Ravi\'s merge request !482", "Accept Thursday\'s design review", "Summarise the Q4 pricing thread".' },
+      why: { type: 'string', required: true, description: 'One short line the person reads on the card: what prompted this and what they get.' },
+      name: { type: 'string', description: 'For "channel": short lowercase channel name without #, such as "idfc-onboarding".' },
+      focus: { type: 'string', description: 'For "channel": one or two sentences on what the channel is only for. It becomes the channel\'s standing rule.' },
+      time: { type: 'string', description: 'For "routine": the clock time in the person\'s time zone, 24-hour, such as "09:30".' },
+      days: { type: 'string', description: 'For "routine": "weekdays", "daily", or day names such as "mon,thu". Defaults to weekdays.' },
+      instructions: { type: 'string', description: 'For "channel": the brief the new channel starts from. For "routine": what to check and report at each run. For "do": complete, self-contained instructions for the task that will carry it out. It cannot see this conversation, so include links, ids, names, what to produce and where the result goes.' },
+      acts_for_person: { type: 'boolean', description: 'For "do": true when the work sends, replies, accepts, declines, approves, merges, comments, posts or changes anything outside this folder.' },
+      due: { type: 'string', description: 'For "track": "2026-12-19" or "2026-12-19T17:00", when a date is known.' },
+      source: { type: 'string', description: 'For "track": where it came from, a few words.' },
+      note: { type: 'string', description: 'For "track": optional one line of context.' },
+    },
+    output: text,
+    async execute(args, exec) {
+      const owner = duetOwner(exec, SUGGEST_TOOL)
+      return suggestions.offer({
+        kind: String(args.kind ?? '').trim().toLowerCase(), title: args.title, why: args.why, instructions: args.instructions,
+        acts: args.acts_for_person, due: args.due, source: args.source, note: args.note,
+        name: args.name, focus: args.focus, time: args.time, days: args.days, channelId: owner.channelId,
+      })
+    },
+  })), 'duet: suggest tool')
 
   ctx.effect(() => ctx.tools.include(registry), 'duet: task tool registry')
   ctx.on('agent/created', ({ agent }) => { sync(agent) })
