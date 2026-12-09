@@ -62,6 +62,8 @@ function clip(text: string) {
       .then(async audio => (audio === undefined || audio === 'nothing' ? undefined : { pcm: await new Response(audio.body).arrayBuffer(), rate: audio.rate }))
       .catch(() => undefined)
     clipCache.set(key, found)
+    // Not kept when it failed, so the next use asks again.
+    void found.then(audio => { if (audio === undefined && clipCache.get(key) === found) clipCache.delete(key) })
   }
   return found
 }
@@ -116,8 +118,9 @@ export class VoiceSession {
       if (this.closed) return this.stop()
       // Left the screen while the microphone was opening: stay paused.
       if ((this.phase as VoicePhase) !== 'paused') this.setPhase('listening')
-      // Render the short phrases now, so they play at once when wanted.
-      if (voicePrefs().ack) for (const text of [...ACKS, ...STILL, ...YIELD]) void clip(text)
+      // Render the short phrases now, so they play at once when wanted: one
+      // at a time, so they never crowd out the voice of a reply.
+      if (voicePrefs().ack) void [...ACKS, ...STILL, ...YIELD].reduce((done, text) => done.then(() => clip(text)), Promise.resolve<unknown>(undefined))
     } catch (failure) {
       this.callbacks.onError(explain(failure))
       this.stop()

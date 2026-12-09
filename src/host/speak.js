@@ -40,6 +40,36 @@ const DEFAULT_CLOUD = [
 ]
 /** After a provider failure, do not ask it again for this long. */
 const RETRY_AFTER = 10 * 60_000
+/**
+ * OpenRouter's Qwen voice refuses a fourth request in flight ("429: too many
+ * requests"); a reply's sentences and the page's short phrases are asked for
+ * together, so keep at most this many starting at once and queue the rest.
+ */
+const CLOUD_AT_ONCE = 2
+/** Waits before asking again after a 429, in milliseconds. */
+const BUSY_WAITS = [400, 900, 1800]
+
+/** At most `limit` tasks run at once; the rest wait their turn, in order. */
+function limiter(limit) {
+  let running = 0
+  const waiting = []
+  return async function run(task) {
+    if (running >= limit) await new Promise(resolve => waiting.push(resolve))
+    running++
+    try {
+      return await task()
+    } finally {
+      running--
+      waiting.shift()?.()
+    }
+  }
+}
+
+const pause = (ms, signal) => new Promise((resolve, reject) => {
+  if (signal.aborted) return reject(signal.reason)
+  const timer = setTimeout(resolve, ms)
+  signal.addEventListener('abort', () => { clearTimeout(timer); reject(signal.reason) }, { once: true })
+})
 
 /** Markdown and other things that sound wrong when read out, reduced to plain sentences. */
 export function speakable(text, max = 1500) {
@@ -134,6 +164,20 @@ export function createSpeaker({ textToSpeech, voice = 'Samantha', logger, cloud 
   let systemVoiceName = voice
   /** Per cloud model: do not ask again before this time. */
   const cloudDownUntil = new Map()
+  /** A slot is held until the voice starts arriving, not while it plays. */
+  const cloudSlot = limiter(CLOUD_AT_ONCE)
+
+  /** One cloud voice; a 429 means "busy", so wait and ask the same voice again before giving up on it. */
+  async function askCloud(said, options, signal) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await cloudSlot(() => openRouterVoice(said, options, signal))
+      } catch (error) {
+        if (error.status !== 429 || attempt >= BUSY_WAITS.length || signal.aborted) throw error
+        await pause(BUSY_WAITS[attempt], signal)
+      }
+    }
+  }
 
   /** `wish.voice` replaces the voice of the model whose voices share its naming; `wish.speed` applies to all. */
   async function viaCloud(text, signal, wish) {
@@ -145,14 +189,16 @@ export function createSpeaker({ textToSpeech, voice = 'Samantha', logger, cloud 
       if (!/[\p{L}\p{N}]/u.test(said)) continue
       try {
         const voice = wish.voice !== undefined && wish.voice.endsWith('_v3.1') && choice.model.startsWith('qwen/qwen-audio-3.1') ? wish.voice : choice.voice
-        return { ...(await openRouterVoice(said, { key, ...choice, voice, speed: wish.speed }, signal)), source: choice.model }
+        return { ...(await askCloud(said, { key, ...choice, voice, speed: wish.speed }, signal)), source: choice.model }
       } catch (error) {
         if (signal.aborted) throw error
         // A refusal (no credit, blocked model, bad key) will not pass on the
         // next sentence either: rest that model for a while. A one-off failure
         // only skips this sentence.
+        // Still busy after the retries: only skip it for a moment, so one busy
+        // spell does not hand the rest of the reply to a different voice.
         const refused = [401, 402, 403, 404].includes(error.status)
-        cloudDownUntil.set(choice.model, Date.now() + (refused ? RETRY_AFTER : 15_000))
+        cloudDownUntil.set(choice.model, Date.now() + (refused ? RETRY_AFTER : error.status === 429 ? 2_000 : 15_000))
         logger.warn(`duet: cloud voice failed, trying the next (${error instanceof Error ? error.message : String(error)})`)
       }
     }
