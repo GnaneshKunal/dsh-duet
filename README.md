@@ -324,7 +324,7 @@ and the tag then only creates the GitHub release.
 
 ## iPhone app
 
-`ios/` holds a small native app around the same page. In it, voice mode keeps listening and answering while another app is on screen or the phone is locked, and it shows on the Lock Screen and in the Dynamic Island. It connects by scanning the code under **Phone access**. See [ios/README.md](ios/README.md) to build it; a free Apple ID is enough.
+`ios/` holds a small native app around the same page. In it, voice mode keeps listening and answering while another app is on screen or the phone is locked, and it shows on the Lock Screen and in the Dynamic Island. It connects by scanning the code under **Phone access**. See [ios/README.md](ios/README.md) to build it; a free Apple ID is enough. It does not show notifications yet (those need a paid Apple developer account), so keep the Home Screen web app installed for them; the same page lists what else is missing.
 
 ## License
 

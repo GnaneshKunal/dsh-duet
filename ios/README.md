@@ -50,3 +50,12 @@ The test starts the app with `-duetDebug YES`, which records what the microphone
 ## Why it keeps working in the background
 
 Two things, both needed. The app declares the `audio` background mode, so WebKit does not mute the microphone when the page is hidden. And the page sets `navigator.audioSession.type = 'play-and-record'` when voice mode starts (`web/src/voice.ts`); without it WebKit interrupts the page's `AudioContext` the moment the app leaves the screen, and nothing is heard or said until it comes back.
+
+## What it does not do yet
+
+- **Notifications.** The app shows none. A notification that arrives while an app is closed has to come through Apple's push service, and that needs the paid Apple Developer Program (US$99 a year); a free Apple ID cannot use it. Until then, keep Duet's Home Screen web app installed next to this one: web apps get push without a paid account, so it still tells you when a reply or a task is ready. Without the paid account this app could only notify while it is running (on screen, or in the background during voice mode).
+- **Staying alive without voice mode.** iOS keeps the app running in the background only while voice mode holds the microphone. Otherwise it is frozen about half a minute after it leaves the screen, and catches up when you open it.
+- **Changing the address.** Once the app has connected there is no screen to point it at another Duet. The address screen comes back only if the page cannot be opened or asks to sign in again (the sign-in lasts about 30 days). To switch sooner, delete the app and install it again.
+- **Seven-day installs.** With a free Apple ID the app stops opening after 7 days and has to be installed again from Xcode. A paid account makes that a year. A free account also allows only 3 such apps on a phone at once.
+- **iPhone only**, iOS 17 or later. The Dynamic Island needs an iPhone 14 Pro or newer; other phones show voice mode on the Lock Screen only.
+- **Not checked on a phone yet:** scanning the code with the camera, and the End button on the Lock Screen and in the Dynamic Island. Listening and answering on the Home Screen and with the phone locked were checked on an iPhone 16 Pro.
