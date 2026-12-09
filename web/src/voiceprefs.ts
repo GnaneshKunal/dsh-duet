@@ -63,13 +63,14 @@ export interface VoicePrefs {
 }
 
 const KEY = 'duet:voice'
-const DEFAULTS: VoicePrefs = { listener: 'parakeet', voice: 'Luna_v3.1', speed: 1, effort: 'low', pause: 600, ack: true, turbo: true, terms: '' }
+const DEFAULTS: VoicePrefs = { listener: 'cloud', voice: 'Luna_v3.1', speed: 1, effort: 'low', pause: 600, ack: true, turbo: true, terms: '' }
 
 export function voicePrefs(): VoicePrefs {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<VoicePrefs>
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<VoicePrefs> & { picked?: boolean }
     return {
-      listener: LISTENERS.some(l => l.id === saved.listener) ? saved.listener as Listener : DEFAULTS.listener,
+      // Only a recogniser the person picked counts: older saves wrote the old default along with every other setting.
+      listener: saved.picked === true && LISTENERS.some(l => l.id === saved.listener) ? saved.listener as Listener : DEFAULTS.listener,
       voice: VOICES.some(v => v.id === saved.voice) ? saved.voice as string : DEFAULTS.voice,
       speed: SPEEDS.some(s => s.value === saved.speed) ? saved.speed as number : DEFAULTS.speed,
       effort: EFFORTS.some(e => e.value === saved.effort) ? saved.effort as VoiceEffort : DEFAULTS.effort,
@@ -84,5 +85,9 @@ export function voicePrefs(): VoicePrefs {
 }
 
 export function setVoicePrefs(change: Partial<VoicePrefs>) {
-  try { localStorage.setItem(KEY, JSON.stringify({ ...voicePrefs(), ...change })) } catch { /* lasts until reload */ }
+  try { localStorage.setItem(KEY, JSON.stringify({ ...voicePrefs(), picked: change.listener !== undefined || savedPicked(), ...change })) } catch { /* lasts until reload */ }
+}
+
+function savedPicked() {
+  try { return (JSON.parse(localStorage.getItem(KEY) ?? '{}') as { picked?: boolean }).picked === true } catch { return false }
 }
