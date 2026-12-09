@@ -78,6 +78,10 @@ export function speakable(text, max = 1500) {
     // A spoken "..." is a beat of hesitation; keep it as one character so the
     // punctuation clean-up below does not fold it into a full stop.
     .replace(/\.{3,}/g, '…')
+    // The voice reads "mm" as two letters ("M, M"): say "hmm" and "uh-huh"
+    // instead. Not after a number, where "mm" is millimetres.
+    .replace(/(?<!\d\s?)\bmm+[- ]?hm+\b/gi, match => (match[0] === 'M' ? 'Uh-huh' : 'uh-huh'))
+    .replace(/(?<!\d\s?)\bm{2,}\b/gi, match => (match[0] === 'M' ? 'Hmm' : 'hmm'))
     .replace(/`([^`]*)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')

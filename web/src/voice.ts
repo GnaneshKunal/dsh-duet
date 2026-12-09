@@ -43,11 +43,14 @@ const MAX_UTTERANCE_MS = 60_000
 const BARGE_MS = 350
 
 /** Said the moment the person stops, so the wait is not dead air. Kept in step with the voice note in index.js. */
-const ACKS = ['Lemme think.', 'Hmm, lemme see.', 'One sec.', 'Okay, lemme check.', 'Ooh, okay. Lemme see.']
-/** Said softly when the person talks over the agent, so they know it stopped to listen. */
-const YIELD = ['Mm-hm.', 'Mm?', 'Oh, okay.']
+const ACKS = ['Lemme think.', 'Hmm, lemme see.', 'Hmm... lemme think.', 'One sec.', 'Okay, lemme check.', 'Uhh, lemme check.', 'Ooh, okay. Lemme see.']
+/**
+ * Said softly when the person talks over the agent, so they know it stopped to listen.
+ * Never spelled "Mm": the voice says that as two letters, "M, M".
+ */
+const YIELD = ['Uh-huh.', 'Hmm?', 'Oh?', 'Oh, okay.']
 /** Said when the agent has been quiet a while, working. */
-const STILL = ['Still on it.', 'Hang on, nearly there.', 'Mm, give me a sec.', 'Bear with me, still checking.']
+const STILL = ['Still on it.', 'Uhh, still on it.', 'Ooh, hang on, nearly there.', 'Hmm, gimme a sec.', 'Bear with me, still checking.']
 
 type Clip = { pcm: ArrayBuffer; rate: number }
 /** Rendered clips, by voice, speed and text, kept for the life of the page. */
