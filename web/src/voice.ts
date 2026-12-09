@@ -18,6 +18,11 @@ export type VoicePhase =
   /** The agent is working on its answer. */
   | 'thinking'
   | 'speaking'
+  /**
+   * The app went to the background (or the system took the microphone), so
+   * the microphone is off; it comes back by itself or with a tap.
+   */
+  | 'paused'
 
 interface Callbacks {
   onPhase: (phase: VoicePhase) => void
@@ -89,6 +94,8 @@ export class VoiceSession {
   private bargeMs = 0
   private closed = false
   private muted = false
+  /** Counts pauses, so a resume still on its way knows the app left again. */
+  private pauses = 0
   /** Short phrases queued or playing. */
   private clipping = 0
   /** The pieces of the current reply that have started playing, for an interruption. */
@@ -105,21 +112,88 @@ export class VoiceSession {
     try {
       this.context = new AudioContext()
       await this.context.resume()
-      this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+      await this.openMic()
       if (this.closed) return this.stop()
-      const input = this.context.createMediaStreamSource(this.stream)
-      const tap = this.context.createScriptProcessor(2048, 1, 1)
-      const mute = this.context.createGain()
-      mute.gain.value = 0
-      tap.onaudioprocess = event => this.hear(event.inputBuffer.getChannelData(0))
-      input.connect(tap); tap.connect(mute); mute.connect(this.context.destination)
-      this.nodes = [input, tap, mute]
-      this.setPhase('listening')
+      // Left the screen while the microphone was opening: stay paused.
+      if ((this.phase as VoicePhase) !== 'paused') this.setPhase('listening')
       // Render the short phrases now, so they play at once when wanted.
       if (voicePrefs().ack) for (const text of [...ACKS, ...STILL, ...YIELD]) void clip(text)
     } catch (failure) {
       this.callbacks.onError(explain(failure))
       this.stop()
+    }
+  }
+
+  /** A fresh microphone stream, wired to `hear`. */
+  private async openMic() {
+    const context = this.context as AudioContext
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    if (this.closed || this.phase === 'paused') { for (const track of stream.getTracks()) track.stop(); return }
+    this.closeMic()
+    this.stream = stream
+    for (const track of stream.getTracks()) {
+      track.enabled = !this.muted
+      // A phone call, Siri or another app took the microphone.
+      track.addEventListener('ended', () => { if (this.stream === stream) this.pause() }, { once: true })
+    }
+    const input = context.createMediaStreamSource(stream)
+    const tap = context.createScriptProcessor(2048, 1, 1)
+    const mute = context.createGain()
+    mute.gain.value = 0
+    tap.onaudioprocess = event => this.hear(event.inputBuffer.getChannelData(0))
+    input.connect(tap); tap.connect(mute); mute.connect(context.destination)
+    this.nodes = [input, tap, mute]
+  }
+
+  private closeMic() {
+    for (const node of this.nodes) node.disconnect()
+    this.nodes = []
+    for (const track of this.stream?.getTracks() ?? []) track.stop()
+    this.stream = undefined
+  }
+
+  /**
+   * The app left the screen: a phone freezes the page and cuts the
+   * microphone, so stop cleanly instead of leaving a dead session that looks
+   * alive. Whatever was being said or recorded is dropped.
+   */
+  pause() {
+    if (this.closed || this.context === undefined) return
+    this.pauses++
+    if (this.phase === 'paused') return
+    this.silence()
+    this.closeMic()
+    this.chunks = []
+    this.preroll = []
+    this.callbacks.onLevel(0)
+    void this.context.suspend().catch(() => {})
+    this.setPhaseKeeping('paused')
+  }
+
+  /**
+   * Back on screen: open the microphone again and listen. A phone may want a
+   * tap before audio restarts; then this returns false and stays paused.
+   */
+  async resume() {
+    if (this.closed || this.phase !== 'paused') return true
+    const pauses = this.pauses
+    try {
+      if (this.context === undefined || this.context.state === 'closed') this.context = new AudioContext()
+      // An interrupted context can hang on resume rather than fail.
+      await Promise.race([this.context.resume(), new Promise(resolve => setTimeout(resolve, 1500))])
+      // Left the screen again while the audio was waking up.
+      if (this.pauses !== pauses) { void this.context.suspend().catch(() => {}); return true }
+      if (this.context.state !== 'running') return false
+      this.phase = 'listening'
+      await this.openMic()
+      // Hidden again while the microphone was opening.
+      if (this.closed || (this.phase as VoicePhase) === 'paused') return true
+      this.setPhase('listening')
+      return true
+    } catch {
+      this.closeMic()
+      this.setPhaseKeeping('paused')
+      return false
     }
   }
 
@@ -130,7 +204,7 @@ export class VoiceSession {
   }
 
   private hear(samples: Float32Array) {
-    if (this.context === undefined || this.muted || this.phase === 'transcribing') return
+    if (this.context === undefined || this.muted || this.phase === 'transcribing' || this.phase === 'paused') return
     let sum = 0
     for (let i = 0; i < samples.length; i++) sum += samples[i] * samples[i]
     const rms = Math.sqrt(sum / samples.length)
@@ -212,7 +286,7 @@ export class VoiceSession {
     this.callbacks.onLevel(0)
     try {
       const text = await api.transcribe(await toWav(chunks, this.context.sampleRate))
-      if (this.closed) return
+      if (this.closed || this.phase === 'paused') return
       if (text.length === 0) return this.setPhase('listening')
       this.setPhaseKeeping('thinking')
       this.spoken = []
@@ -221,7 +295,7 @@ export class VoiceSession {
       this.acknowledge()
       this.callbacks.onHeard(text)
     } catch (failure) {
-      if (this.closed) return
+      if (this.closed || this.phase === 'paused') return
       this.callbacks.onError(explain(failure))
       this.setPhase('listening')
     }
@@ -232,7 +306,7 @@ export class VoiceSession {
    * order given, so speech starts while the rest is still being written.
    */
   say(text: string) {
-    if (this.closed || this.context === undefined) return
+    if (this.closed || this.context === undefined || this.phase === 'paused') return
     if (this.speechAbort === undefined || this.speechAbort.signal.aborted) this.speechAbort = new AbortController()
     const signal = this.speechAbort.signal
     this.replyOpen = true
@@ -262,7 +336,7 @@ export class VoiceSession {
    * is playing or waiting to play, so it never talks over the answer.
    */
   stillWorking() {
-    if (!voicePrefs().ack || this.closed || this.waiting > 0 || this.clipping > 0) return
+    if (!voicePrefs().ack || this.closed || this.phase === 'paused' || this.waiting > 0 || this.clipping > 0) return
     if (performance.now() - this.lastSound < 4000) return
     this.sayClip(pick(STILL))
   }
@@ -274,7 +348,7 @@ export class VoiceSession {
 
   /** Play a short pre-rendered phrase, in turn with the reply. */
   private sayClip(text: string, volume = 1) {
-    if (this.context === undefined) return
+    if (this.context === undefined || this.phase === 'paused') return
     if (this.speechAbort === undefined || this.speechAbort.signal.aborted) this.speechAbort = new AbortController()
     const signal = this.speechAbort.signal
     // Only if it is already rendered: a late phrase would land on top of the answer.
@@ -403,14 +477,13 @@ export class VoiceSession {
   /** Stop talking and listen. Also used when there is nothing to say. */
   listen() {
     this.silence()
-    if (!this.closed) this.setPhase('listening')
+    if (!this.closed && this.phase !== 'paused') this.setPhase('listening')
   }
 
   stop() {
     this.closed = true
     this.speechAbort?.abort()
-    for (const node of this.nodes) node.disconnect()
-    for (const track of this.stream?.getTracks() ?? []) track.stop()
+    this.closeMic()
     void this.context?.close().catch(() => {})
     this.context = undefined
   }

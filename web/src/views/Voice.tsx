@@ -27,6 +27,7 @@ const LABEL: Record<VoicePhase, string> = {
   transcribing: 'Got it',
   thinking: 'Thinking',
   speaking: 'Speaking',
+  paused: 'Paused',
 }
 
 /** Talk with the agent: it listens, answers out loud, and listens again. */
@@ -128,6 +129,27 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
     return () => voice.stop()
   }, [])
 
+  // A phone freezes a page that leaves the screen and cuts its microphone, so
+  // voice mode pauses on the way out and picks up again on the way back. The
+  // agent keeps working meanwhile: its reply stays in the chat, and the host
+  // sends it as a notification since no page is on screen. A desktop tab keeps
+  // its microphone in the background, so it carries on there.
+  useEffect(() => {
+    if (!matchMedia('(pointer: coarse)').matches) return
+    const onVisibility = () => {
+      const voice = session.current
+      if (voice === undefined) return
+      if (document.hidden) {
+        // Not `abandon()`: the answer is still wanted, only not out loud.
+        pending.current = undefined
+        cutIn.current = undefined
+        voice.pause()
+      } else void voice.resume()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
+
   /** Stop following the current answer, and stop the agent if it is still working on it. */
   function abandon() {
     if (pending.current !== undefined && latest.current.thread.running) latest.current.stop()
@@ -187,7 +209,10 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
   const working = phase === 'thinking' && step?.kind === 'steps' ? step.steps.find(s => s.status === 'running')?.label : undefined
 
   function tapOrb() {
-    if (phase === 'speaking' || phase === 'thinking') { abandon(); session.current?.listen() }
+    if (phase === 'paused') {
+      setError(undefined)
+      void session.current?.resume().then(ok => { if (!ok) setError('The microphone did not come back. End voice mode and start it again.') })
+    } else if (phase === 'speaking' || phase === 'thinking') { abandon(); session.current?.listen() }
     else if (phase === 'hearing') session.current?.sendNow()
   }
 
@@ -198,14 +223,14 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
 
   const label = muted && (phase === 'listening' || phase === 'hearing') ? 'Muted' : LABEL[phase]
   const hint = error ?? working ?? (muted && phase === 'listening' ? 'Tap the microphone to talk again' : undefined) ?? heard
-    ?? (phase === 'speaking' ? 'Talk or tap the circle to interrupt' : phase === 'hearing' ? 'Pause when you are done' : phase === 'listening' ? 'Say something' : '\u00a0')
+    ?? (phase === 'paused' ? 'Tap the circle to keep talking' : phase === 'speaking' ? 'Talk or tap the circle to interrupt' : phase === 'hearing' ? 'Pause when you are done' : phase === 'listening' ? 'Say something' : '\u00a0')
 
   const orbButton = (size: number) => (
     <button
       ref={orb}
       className="voice-orb"
       data-phase={phase}
-      aria-label={phase === 'speaking' || phase === 'thinking' ? 'Stop' : phase === 'hearing' ? 'Send now' : label}
+      aria-label={phase === 'speaking' || phase === 'thinking' ? 'Stop' : phase === 'hearing' ? 'Send now' : phase === 'paused' ? 'Keep talking' : label}
       onClick={tapOrb}
     >
       <Mark size={size} />
