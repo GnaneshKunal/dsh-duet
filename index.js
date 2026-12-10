@@ -179,9 +179,14 @@ export async function apply(ctx, config = {}) {
   const channelReply = new Map()
   /** Channels whose agent is in a turn right now; not worth persisting. */
   const runningChannels = new Set()
+  // Seen state lives here, not in one browser, so reading on one device clears the others.
+  // Channels from before it start with everything read.
+  for (const c of store.channels) if (c.seenAt === undefined) c.seenAt = c.lastAt ?? 0
+  const unreadOf = c => (c.replyTimes ?? []).filter(time => time > (c.seenAt ?? 0)).length
   const publicChannel = c => ({
     id: c.id, name: c.name, main: c.main === true, createdAt: c.createdAt,
     running: runningChannels.has(c.id), lastAt: c.lastAt ?? 0, rules: c.rules ?? '',
+    seenAt: c.seenAt ?? 0, unread: unreadOf(c),
   })
   const channelList = () => store.channels.map(publicChannel)
   const pushChannels = () => hub.broadcast('channels', channelList())
@@ -256,6 +261,8 @@ export async function apply(ctx, config = {}) {
         if (text.length === 0) return
         channelReply.set(channel.id, text)
         channel.lastAt = Date.now()
+        // One entry per reply bubble the page shows, for the unread count.
+        if (text.trim().length > 0) channel.replyTimes = [...(channel.replyTimes ?? []), channel.lastAt].slice(-99)
         void store.save()
         return pushChannels()
       }
@@ -714,6 +721,20 @@ export async function apply(ctx, config = {}) {
       sendJson(res, 201, { channel: result.channel })
     },
 
+    // The person has read this channel up to `at` (a reply's lastAt), on any device.
+    'POST channels/:id/seen': async (req, res, [id]) => {
+      const body = await readJson(req)
+      const channel = store.channel(id)
+      if (channel === undefined) return sendJson(res, 404, { error: 'no such channel' })
+      if (typeof body.at !== 'number' || !Number.isFinite(body.at)) return sendJson(res, 400, { error: 'at must be a time in milliseconds' })
+      const at = Math.min(body.at, Date.now())
+      if (at > (channel.seenAt ?? 0)) {
+        channel.seenAt = at
+        void store.save()
+        pushChannels()
+      }
+      sendJson(res, 200, { channel: publicChannel(channel) })
+    },
     'PATCH channels/:id': async (req, res, [id]) => {
       const body = await readJson(req)
       const current = store.channel(id)

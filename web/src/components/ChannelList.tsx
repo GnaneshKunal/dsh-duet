@@ -9,7 +9,8 @@ interface Props {
   /** Channels with something waiting on the person. */
   waiting: Set<string | undefined>
   /** Channels with a reply the person has not seen. */
-  unread: Set<string>
+  /** Channel id → replies not read yet. */
+  unread: Map<string, number>
   onOpen: (id: string) => void
   onCreate: (name: string) => Promise<void>
   onRemove: (channel: Channel) => Promise<void>
@@ -115,9 +116,10 @@ export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCre
 }
 
 /** What is going on in a channel: waiting on the person, working, or a new reply. */
-function Status({ channel, waiting, unread }: { channel: Channel; waiting: Set<string | undefined>; unread: Set<string> }) {
+function Status({ channel, waiting, unread }: { channel: Channel; waiting: Set<string | undefined>; unread: Map<string, number> }) {
   if (waiting.has(channel.id)) return <span className="needs">Needs you</span>
   if (channel.running) return <span className="channel-busy" aria-label="Working"><Dots /></span>
-  if (unread.has(channel.id)) return <span className="channel-unread" aria-label="New reply" />
+  const count = unread.get(channel.id) ?? 0
+  if (count > 0) return <span className="channel-unread" aria-label={`${count} new ${count === 1 ? 'reply' : 'replies'}`}>{count > 99 ? '99+' : count}</span>
   return null
 }

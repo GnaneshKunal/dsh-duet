@@ -28,24 +28,38 @@ interface Props {
   /** This conversation's tasks; the ones that changed something show as one row each. */
   tasks?: Task[]
   onOpenTask?: (id: string) => void
+  /** Replies after this time were unread when the conversation was opened; Infinity when none were. */
+  newSince?: number
 }
 
-export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, suggestions = [], onChannel, tasks = [], onOpenTask }: Props) {
+export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, suggestions = [], onChannel, tasks = [], onOpenTask, newSince = Infinity }: Props) {
   const { thread, send, stop } = useThread(kind, id)
   const voiceMode = useContext(VoiceMode)
   /** Voice mode is running in this very conversation. */
   const voice = id !== undefined && voiceMode.active?.kind === kind && voiceMode.active.id === id
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  const divider = useRef<HTMLDivElement>(null)
+  /** The opening the view last jumped to the first unread reply for. */
+  const jumped = useRef<string | undefined>(undefined)
   /** More than two offers fold into one line until asked for. */
   const [offersOpen, setOffersOpen] = useState(false)
 
   // Stay at the bottom while new content arrives, unless the reader scrolled up.
   useLayoutEffect(() => {
     const element = scroller.current
+    if (element === null) return
+    // Opening a conversation with unread replies starts at the first of them, once.
+    const jump = `${kind}:${id}:${newSince}`
+    if (divider.current !== null && jumped.current !== jump && !voice) {
+      jumped.current = jump
+      element.scrollTop = Math.max(0, divider.current.offsetTop - 12)
+      pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
+      return
+    }
     // While talking nobody is scrolling by hand, so the newest words always stay in view.
-    if (element !== null && (pinned.current || voice)) element.scrollTop = element.scrollHeight
-  }, [thread.items, thread.streaming, thread.running, approvals.length, suggestions.length, offersOpen, voice])
+    if (pinned.current || voice) element.scrollTop = element.scrollHeight
+  }, [thread.items, thread.streaming, thread.running, approvals.length, suggestions.length, offersOpen, voice, newSince])
 
   useEffect(() => { pinned.current = true; setOffersOpen(false) }, [kind, id])
 
@@ -64,6 +78,12 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
     while (nextChange < changed.length && (changed[nextChange].changedAt ?? 0) <= time) due.push(changed[nextChange++])
     return due.map(task => <TaskChange key={`change-${task.id}`} task={task} onOpen={onOpenTask} />)
   }
+
+  // "N new messages" sits above the first reply that was unread on opening,
+  // until the person answers here: by then they have read it.
+  const firstNew = thread.items.findIndex(item => item.kind === 'assistant' && item.time > newSince)
+  const answered = thread.items.some(item => item.kind === 'user' && item.time > newSince && !item.pending)
+  const newCount = firstNew === -1 || answered ? 0 : thread.items.filter(item => item.kind === 'assistant' && item.time > newSince).length
 
   let previousDay: string | undefined
 
@@ -85,7 +105,7 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
             </div>
           )}
 
-          {thread.items.map(item => {
+          {thread.items.map((item, index) => {
             const day = 'time' in item ? dayKey(item.time) : previousDay
             const showDay = 'time' in item && day !== previousDay
             previousDay = day
@@ -93,6 +113,11 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
               <Fragment key={item.key}>
                 {'time' in item && changesUntil(item.time)}
                 {showDay && <div className="day">{dayFormat.format('time' in item ? item.time : 0)}</div>}
+                {index === firstNew && newCount > 0 && (
+                  <div className="new-divider" ref={divider} role="separator">
+                    <span>{newCount} new {newCount === 1 ? 'message' : 'messages'}</span>
+                  </div>
+                )}
                 <Row item={item} />
               </Fragment>
             )

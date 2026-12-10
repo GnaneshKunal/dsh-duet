@@ -12,6 +12,10 @@ export interface Channel {
   lastAt: number
   /** Standing instructions for this channel; empty when there are none. */
   rules: string
+  /** Read up to here, on any device; replies after it are new. */
+  seenAt: number
+  /** Replies since `seenAt`. */
+  unread: number
 }
 
 export interface Machine {
@@ -254,6 +258,7 @@ function voiceTurn() {
 export const api = {
   bootstrap: () => request<Bootstrap>('GET', 'bootstrap'),
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
+  markSeen: (id: string, at: number) => request<{ channel: Channel }>('POST', `channels/${id}/seen`, { at }),
   updateChannel: (id: string, patch: { name?: string; rules?: string }) => request<{ channel: Channel }>('PATCH', `channels/${id}`, patch),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),
   /** `cutIn`: in voice mode, what of the last spoken reply the person heard before talking over it. */

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Laptop, ListChecks, MessageCircle, PanelRight, SlidersHorizontal, SquarePen } from 'lucide-react'
 import { ApiError, api, type Approval, type Bootstrap, type Channel, type MadeFile, type Note, type Suggestion, type Task, type TrackedItem } from './api'
 import { showNote, useNotifications, type NotifyState } from './notify'
@@ -79,9 +79,15 @@ export function App() {
   const [channels, setChannels] = useState<Channel[]>(() => recall<Bootstrap>('boot')?.channels ?? [])
   /** Bumped when files or routines may have changed on the host. */
   const [rev, setRev] = useState(0)
-  const [seen, setSeen] = useState<Record<string, number>>(() => {
-    try { return JSON.parse(localStorage.getItem(SEEN) ?? '{}') as Record<string, number> } catch { return {} }
-  })
+  /** The page is on screen; replies only count as read while it is. */
+  const [onScreen, setOnScreen] = useState(!document.hidden)
+  useEffect(() => {
+    // Seen state moved to the host; this browser's own copy is no longer read.
+    localStorage.removeItem(SEEN)
+    const update = () => setOnScreen(!document.hidden)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [])
 
   const notifications = useNotifications()
 
@@ -199,17 +205,24 @@ export function App() {
   // A reply counts as read while its channel is the one on screen.
   const watching = tab === 'chat' ? channel : undefined
   useEffect(() => {
-    if (watching === undefined || document.hidden) return
-    setSeen(current => {
-      if ((current[watching.id] ?? 0) >= watching.lastAt) return current
-      const next = { ...current, [watching.id]: watching.lastAt }
-      localStorage.setItem(SEEN, JSON.stringify(next))
-      return next
-    })
-  }, [watching?.id, watching?.lastAt])
+    // The list saved from last time has no seen state: wait for the host's.
+    if (!synced || watching === undefined || !onScreen || watching.seenAt >= watching.lastAt) return
+    const at = watching.lastAt
+    setChannels(list => list.map(c => (c.id === watching.id ? { ...c, seenAt: at, unread: 0 } : c)))
+    // The host tells every other device too; a failure only leaves the count up.
+    void api.markSeen(watching.id, at).catch(() => {})
+  }, [synced, watching?.id, watching?.lastAt, watching?.seenAt, onScreen])
+
+  // Where "new" starts in the open channel: what was unread when it was opened.
+  // It stays put while the channel stays open, as in other chat apps, and
+  // replies that arrive while it is open are not new.
+  const newSince = useRef<{ id?: string; at: number }>({ at: Infinity })
+  if (synced && watching?.id !== newSince.current.id) {
+    newSince.current = { id: watching?.id, at: watching !== undefined && watching.unread > 0 ? watching.seenAt : Infinity }
+  }
 
   // The Home Screen icon counts unread channels and tasks waiting on the person.
-  const unreadCount = channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).length
+  const unreadCount = channels.filter(c => c.id !== watching?.id && c.unread > 0).length
   const waitingCount = tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
     + approvals.filter(a => a.taskId === undefined).length
     + items.filter(isDue).length + suggestions.filter(s => s.later !== true).length
@@ -251,7 +264,8 @@ export function App() {
   const attention = scopedTasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
     + scopedItems.filter(isDue).length + scopedSuggestions.filter(s => s.later !== true).length
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
-  const unread = new Set(channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).map(c => c.id))
+  /** Channel id → replies not read yet, for every channel but the one on screen. */
+  const unread = new Map(channels.filter(c => c.id !== watching?.id && c.unread > 0).map(c => [c.id, c.unread]))
   const go = (id: Tab) => {
     haptic()
     const from = ORDER.indexOf(tab)
@@ -377,6 +391,7 @@ export function App() {
             suggestions={suggestions.filter(s => s.channelId === channel?.id && s.later !== true)}
             onChannel={openChannel}
             tasks={tasks.filter(t => t.channelId === channel?.id)}
+            newSince={newSince.current.at}
             onOpenTask={id => { setTaskId(id); go('tasks') }}
           />
         )}
