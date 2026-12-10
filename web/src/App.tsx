@@ -144,6 +144,13 @@ export function App() {
       // A reconnect reuses the first URL, so say again whether the page is on screen.
       source.addEventListener('open', () => { if (!phone) void api.presence(page, !document.hidden).catch(() => {}) })
       listen(source)
+      // Safari gives up on a stream that failed outright. A page that stays on
+      // screen with no stream makes the host think nobody is looking.
+      const mine = source
+      mine.addEventListener('error', () => {
+        if (mine.readyState !== EventSource.CLOSED) return
+        setTimeout(() => { if (source === mine && !document.hidden) connect() }, 2000)
+      })
     }
     const onVisibility = () => {
       if (phone) {

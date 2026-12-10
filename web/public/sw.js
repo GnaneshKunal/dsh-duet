@@ -106,6 +106,10 @@ self.addEventListener('push', event => {
       const response = await fetch('api/notifications/pending', { credentials: 'same-origin' })
       if (response.ok) notes = (await response.json()).notifications
     } catch {}
+    // Someone is looking at Duet right now (the push raced with them opening
+    // it, or the host lost track of the page): the unread markers are enough.
+    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    if (open.some(client => client.visibilityState === 'visible')) return
     // A push must always show something, or the browser revokes the permission.
     if (notes.length === 0) notes = [{ title: 'Duet', body: 'Something is ready. Open Duet to see it.', tag: 'duet' }]
     await Promise.all(notes.map(show))

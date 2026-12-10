@@ -22,6 +22,10 @@ export function createHub() {
       for (const sse of clients.keys()) sse.send(event, data)
     },
     get size() { return clients.size },
+    /** For the log: which pages are connected and whether each is on screen. */
+    describe() {
+      return [...clients.values()].map(state => `${(state.id ?? 'anon').slice(0, 8)}:${state.visible ? 'visible' : 'hidden'}`).join(', ') || 'no pages connected'
+    },
     /** True while at least one open page is on someone's screen. */
     get watched() {
       for (const state of clients.values()) if (state.visible) return true

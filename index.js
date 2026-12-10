@@ -120,6 +120,7 @@ export async function apply(ctx, config = {}) {
   function notify({ title, body, tag, target }) {
     const note = { id: randomUUID(), title, body: clip(untagged(plain(body ?? '')), 180), tag, target, time: Date.now() }
     if (hub.size > 0) hub.broadcast('notify', note)
+    logger.info(`duet: notify "${title}" — ${hub.watched ? 'a page is on screen, no push' : `nobody watching, ${push.count} device(s) to wake`} (${hub.describe()})`)
     if (hub.watched) return 'shown in the open Duet page'
     pendingNotes = [...pendingNotes.filter(n => n.tag !== tag), note].slice(-5)
     if (push.count > 0) { void push.wake(); return 'pushed to the person\'s devices' }
