@@ -838,3 +838,9 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
   .panel-name { font-size: 13.5px; }
   .panel-empty, .panel-more { font-size: 12.5px; }
 }
+.task-icon.todo { color: var(--soft); }
+.task-icon.todo.today { color: var(--amber); }
+.task-icon.todo.late, .task-icon.todo.critical { color: var(--red); }
+.task-sub b.due-late { color: var(--red); }
+.task-sub b.due-today { color: var(--amber); }
+.task-sub b.due-later { color: var(--soft); font-weight: 500; }

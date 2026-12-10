@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Check, ChevronRight, FileText, ListChecks, MessageCircle, ShieldQuestion, Video } from 'lucide-react'
-import { api, type Approval, type Channel, type MadeFile, type ScheduleEvent, type Task } from '../api'
+import { Check, ChevronRight, FileText, Flag, ListChecks, MessageCircle, ShieldQuestion, Video } from 'lucide-react'
+import { api, type Approval, type Channel, type MadeFile, type ScheduleEvent, type Task, type TrackedItem } from '../api'
+import { dueLabel } from '../views/Tasks'
 import { Dots } from './Glyphs'
 
 const SHOWN = 6
@@ -18,6 +19,10 @@ interface Props {
   approvals: Approval[]
   /** This channel's meetings today and tomorrow; all of them for the main thread. */
   events: ScheduleEvent[]
+  /** This channel's open tracked items: what the person has to do; all of them for the main thread. */
+  items: TrackedItem[]
+  /** Open a tracked item: its task when one is doing it, else the Tasks page where the list lives. */
+  onOpenItem: (item: TrackedItem) => void
   /** Bumped when files may have changed on the host. */
   rev: number
   onOpenTask: (id: string) => void
@@ -54,7 +59,7 @@ function Section({ id, title, count, folded, onToggle, children }: { id: string;
 }
 
 /** What the open channel has coming up, is working on and has made. A column on wide screens, a sheet elsewhere. */
-export function ChannelPanel({ channel, tasks, approvals, events, rev, onOpenTask, onOpenFile, onAllTasks, onAllFiles, onAsk }: Props) {
+export function ChannelPanel({ channel, tasks, approvals, events, items, rev, onOpenTask, onOpenFile, onAllTasks, onAllFiles, onAsk, onOpenItem }: Props) {
   const [files, setFiles] = useState<MadeFile[]>()
   const [folded, toggle] = useFolded()
   const [now, setNow] = useState(Date.now)
@@ -107,6 +112,31 @@ export function ChannelPanel({ channel, tasks, approvals, events, rev, onOpenTas
             </div>
           )
         })}
+      </Section>
+
+      <Section id="todo" title="To do" count={items.length} folded={folded.todo === true} onToggle={toggle}>
+        {items.length === 0 && <p className="panel-empty">Nothing tracked for you{channel.main ? '' : ' here'}. Deadlines and asks Duet finds show up here.</p>}
+        {[...items]
+          // Overdue and critical first, then by date; undated last.
+          .sort((a, b) => Number(b.critical) - Number(a.critical) || (a.due ?? '9999').localeCompare(b.due ?? '9999'))
+          .slice(0, SHOWN)
+          .map(item => {
+            const due = dueLabel(item.due)
+            return (
+              <button key={item.id} className="panel-row" onClick={() => onOpenItem(item)} data-tip={item.taskId !== undefined ? 'Open the task working on it' : 'Open it in Tasks, where you can tick it off or have Duet do it'}>
+                <span className={`task-icon todo ${due?.tone ?? ''}${item.critical ? ' critical' : ''}`}><Flag size={15} strokeWidth={1.9} /></span>
+                <span className="panel-text">
+                  <span className="panel-name">{item.title}</span>
+                  <span className="task-sub">
+                    {due !== undefined && <b className={`due-${due.tone}`}>{due.text}</b>}
+                    {item.critical && <>{due !== undefined ? ' · ' : ''}<b className="due-late">Critical</b></>}
+                    {item.source.length > 0 && <>{due !== undefined || item.critical ? ' · ' : ''}{item.source}</>}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        {items.length > SHOWN && <button className="panel-more" onClick={onAllTasks}>All {items.length} to do</button>}
       </Section>
 
       <Section id="tasks" title={channel.main ? 'Tasks' : 'Tasks from here'} count={listed.filter(t => t.status !== 'done').length} folded={folded.tasks === true} onToggle={toggle}>

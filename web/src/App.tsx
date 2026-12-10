@@ -530,6 +530,8 @@ export function App() {
             tasks={scopedTasks}
             approvals={approvals}
             events={channel.main ? schedule.events : schedule.events.filter(e => e.channelId === channel.id)}
+            items={items.filter(i => i.status === 'open' && (channel.main || i.channelId === channel.id))}
+            onOpenItem={item => { setPanelSheet(false); if (item.taskId !== undefined) setTaskId(item.taskId); go('tasks') }}
             rev={rev}
             onOpenTask={id => { setPanelSheet(false); setTaskId(id); go('tasks') }}
             onOpenFile={file => { setPanelSheet(false); setLinked({ file, made: true }) }}
