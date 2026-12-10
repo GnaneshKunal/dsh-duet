@@ -309,6 +309,13 @@ export async function apply(ctx, config = {}) {
         if (event.data.message.isError !== true) recordChange(task, change)
         return
       }
+      // A tool a `run_code` program called: logged once it is done, never as its own tool/call.
+      case 'tool/ptc-dispatch': {
+        if (event.data?.isError === true) return
+        const change = changeOf(event.data?.name, event.data?.arguments)
+        if (change !== undefined) recordChange(task, change)
+        return
+      }
       case 'assistant/message': {
         const text = textOf(event.data?.message?.content)
         if (text.length === 0) return
