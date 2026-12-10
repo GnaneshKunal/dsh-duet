@@ -19,7 +19,10 @@ function until(start: number, now: number) {
 }
 
 interface Props {
+  /** Only the meetings to show here: a channel's own, or all of them in Everything. */
   schedule: Schedule
+  /** The open channel's name; undefined in Everything. */
+  scope?: string
   channels: Channel[]
   /** Tracked items due today or overdue. */
   due: number
@@ -34,7 +37,7 @@ interface Props {
  * What is on right now: the meeting in progress or the next one, with its
  * join link, and how much is due or waiting. Opens into today's agenda.
  */
-export function NowBar({ schedule, channels, due, waiting, onTasks, onAsk }: Props) {
+export function NowBar({ schedule, scope, channels, due, waiting, onTasks, onAsk }: Props) {
   const [now, setNow] = useState(Date.now)
   const [open, setOpen] = useState(false)
   const [asked, setAsked] = useState(false)
@@ -70,7 +73,8 @@ export function NowBar({ schedule, channels, due, waiting, onTasks, onAsk }: Pro
   const lead = live[0] ?? next ?? first
   const ahead = lead !== undefined && lead === first && next === undefined && live.length === 0
 
-  if (lead === undefined && due === 0 && waiting === 0 && schedule.updatedAt === 0) return null
+  // A channel with nothing of its own on keeps its chat clear; Everything always has the bar.
+  if (lead === undefined && due === 0 && waiting === 0 && (scope !== undefined || schedule.updatedAt === 0)) return null
 
   const channelOf = (event: ScheduleEvent) => channels.find(c => c.id === event.channelId)
   const joinable = (event: ScheduleEvent) => event.link !== undefined && event.start - JOIN_EARLY <= now && now < event.end
@@ -78,11 +82,16 @@ export function NowBar({ schedule, channels, due, waiting, onTasks, onAsk }: Pro
   return (
     <div className={`now-bar${open ? ' open' : ''}`} ref={root}>
       <div className="now-row">
-        <button className="now-main" aria-expanded={open} onClick={() => { haptic(); setOpen(v => !v) }}>
+        <button
+          className="now-main"
+          aria-expanded={open}
+          data-tip={open ? 'Close the agenda' : `${scope === undefined ? 'Your' : `#${scope}'s`} meetings today and tomorrow: join one, or ask about it`}
+          onClick={() => { haptic(); setOpen(v => !v) }}
+        >
           {lead === undefined ? (
             <>
               <CalendarClock size={16} strokeWidth={1.9} className="now-icon" />
-              <span className="now-title quiet">{today.some(e => e.end > now) ? 'Nothing right now' : 'No more meetings today'}</span>
+              <span className="now-title quiet">{scope !== undefined ? `No #${scope} meetings coming up` : today.some(e => e.end > now) ? 'Nothing right now' : 'No more meetings today'}</span>
             </>
           ) : (
             <>
@@ -100,14 +109,22 @@ export function NowBar({ schedule, channels, due, waiting, onTasks, onAsk }: Pro
           <ChevronDown size={15} className="now-chevron" />
         </button>
         {lead !== undefined && joinable(lead) && (
-          <a className="now-join" href={lead.link} target="_blank" rel="noreferrer" onClick={() => haptic()}>
+          <a className="now-join" href={lead.link} target="_blank" rel="noreferrer" data-tip={`Join the call for ${lead.title}`} onClick={() => haptic()}>
             <Video size={15} strokeWidth={2} />Join
           </a>
         )}
         {(due > 0 || waiting > 0) && (
-          <button className="now-counts" onClick={onTasks} aria-label={`${due} due, ${waiting} waiting on you`}>
-            {due > 0 && <span className="now-count due"><Flag size={13} strokeWidth={2.1} />{due}</span>}
-            {waiting > 0 && <span className="now-count"><ListChecks size={13} strokeWidth={2.1} />{waiting}</span>}
+          <button
+            className="now-counts"
+            onClick={onTasks}
+            aria-label={`${due} due, ${waiting} waiting on you`}
+            data-tip={[
+              due > 0 ? `${due} tracked ${due === 1 ? 'item is' : 'items are'} due today or overdue` : '',
+              waiting > 0 ? `${waiting} ${waiting === 1 ? 'task is' : 'tasks are'} finished and waiting for you to look` : '',
+            ].filter(Boolean).join(' · ') + ' — open Tasks'}
+          >
+            {due > 0 && <span className="now-count due"><Flag size={13} strokeWidth={2.1} />{due} due</span>}
+            {waiting > 0 && <span className="now-count"><ListChecks size={13} strokeWidth={2.1} />{waiting} waiting</span>}
           </button>
         )}
       </div>
@@ -136,10 +153,10 @@ export function NowBar({ schedule, channels, due, waiting, onTasks, onAsk }: Pro
                       </span>
                       <span className="agenda-actions">
                         {!past && event.link !== undefined && (
-                          <a className="icon-button" href={event.link} target="_blank" rel="noreferrer" aria-label={`Join ${event.title}`} title="Join"><Video size={16} /></a>
+                          <a className="icon-button" href={event.link} target="_blank" rel="noreferrer" aria-label={`Join ${event.title}`} data-tip="Join the call"><Video size={16} /></a>
                         )}
                         {!past && (
-                          <button className="icon-button" aria-label={`Ask about ${event.title}`} title={channel === undefined ? 'Ask about it in a task' : `Ask in #${channel.name}`} onClick={() => { setOpen(false); onAsk(event) }}>
+                          <button className="icon-button" aria-label={`Ask about ${event.title}`} data-tip={channel === undefined ? 'Ask about it: starts a prep task with a short brief' : `Ask about it in #${channel.name}`} onClick={() => { setOpen(false); onAsk(event) }}>
                             <MessageCircle size={16} />
                           </button>
                         )}
@@ -151,11 +168,12 @@ export function NowBar({ schedule, channels, due, waiting, onTasks, onAsk }: Pro
             </section>
           ))}
           {today.length === 0 && later.length === 0 && (
-            <p className="agenda-empty">{schedule.updatedAt === 0 ? 'Duet has not read your calendar yet.' : 'Nothing on the calendar today or tomorrow.'}</p>
+            <p className="agenda-empty">{schedule.updatedAt === 0 ? 'Duet has not read your calendar yet.' : scope !== undefined ? `No #${scope} meetings today or tomorrow. Everything shows all of them.` : 'Nothing on the calendar today or tomorrow.'}</p>
           )}
           <div className="agenda-foot">
             <span>{schedule.updatedAt === 0 ? 'Not read yet' : `Updated ${clock.format(schedule.updatedAt)}`}</span>
             <button
+              data-tip="Read the calendar again now"
               className="agenda-refresh"
               disabled={schedule.refreshing || asked}
               onClick={() => { haptic(); setAsked(true); void api.refreshSchedule().catch(() => setAsked(false)) }}

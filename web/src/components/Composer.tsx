@@ -173,6 +173,7 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
             disabled={disabled || !dictation.available || dictation.state !== 'idle'}
             title={dictation.available ? 'Dictate' : 'Dictation is not set up on this computer'}
             aria-label="Dictate"
+            data-tip="Dictate: speak, and the words are typed here for you to send"
             onClick={() => void dictation.start()}
           >
             <Mic size={24} strokeWidth={1.7} />
@@ -186,7 +187,7 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
           <button
             className="composer-go"
             disabled={disabled || onVoice === undefined || !dictation.available}
-            title={dictation.available ? 'Talk with Duet' : 'Voice needs dictation, which is not set up on this computer'}
+            data-tip={dictation.available ? 'Voice mode: talk with Duet out loud, and it answers out loud' : 'Voice needs dictation, which is not set up on this computer'}
             aria-label="Voice mode"
             onClick={onVoice}
           >

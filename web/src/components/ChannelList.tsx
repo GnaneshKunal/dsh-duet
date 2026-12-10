@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Hash, Plus, Trash2 } from 'lucide-react'
+import { Hash, PanelLeftClose, Plus, Trash2 } from 'lucide-react'
 import type { Channel } from '../api'
 import { Dots, Mark } from './Glyphs'
 
@@ -16,9 +16,11 @@ interface Props {
   onRemove: (channel: Channel) => Promise<void>
   /** Shown under the name: the section buttons in the desktop sidebar. */
   sections?: ReactNode
+  /** The desktop sidebar can be folded away; the phone drawer cannot. */
+  onCollapse?: () => void
 }
 
-export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCreate, onRemove, sections }: Props) {
+export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCreate, onRemove, sections, onCollapse }: Props) {
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
@@ -55,7 +57,14 @@ export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCre
 
   return (
     <div className="channels">
-      <div className="channels-brand"><Mark size={26} /><span>Duet</span></div>
+      <div className="channels-brand">
+        <Mark size={26} /><span>Duet</span>
+        {onCollapse !== undefined && (
+          <button className="icon-button small sidebar-fold" aria-label="Hide the sidebar" data-tip="Hide the sidebar; the button at the top left brings it back" onClick={onCollapse}>
+            <PanelLeftClose size={16} />
+          </button>
+        )}
+      </div>
       {sections}
 
       {main !== undefined && (
@@ -68,7 +77,7 @@ export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCre
 
       <div className="channels-heading">
         <span>Channels</span>
-        <button className="icon-button" aria-label="New channel" onClick={() => setAdding(true)}><Plus size={18} /></button>
+        <button className="icon-button" aria-label="New channel" data-tip="Make a new channel" onClick={() => setAdding(true)}><Plus size={18} /></button>
       </div>
 
       {rest.map(channel => (
@@ -117,9 +126,9 @@ export function ChannelList({ channels, activeId, waiting, unread, onOpen, onCre
 
 /** What is going on in a channel: waiting on the person, working, or a new reply. */
 function Status({ channel, waiting, unread }: { channel: Channel; waiting: Set<string | undefined>; unread: Map<string, number> }) {
-  if (waiting.has(channel.id)) return <span className="needs">Needs you</span>
-  if (channel.running) return <span className="channel-busy" aria-label="Working"><Dots /></span>
+  if (waiting.has(channel.id)) return <span className="needs" data-tip="Something here is waiting for your approval">Needs you</span>
+  if (channel.running) return <span className="channel-busy" aria-label="Working" data-tip="Working on a reply"><Dots /></span>
   const count = unread.get(channel.id) ?? 0
-  if (count > 0) return <span className="channel-unread" aria-label={`${count} new ${count === 1 ? 'reply' : 'replies'}`}>{count > 99 ? '99+' : count}</span>
+  if (count > 0) return <span className="channel-unread" aria-label={`${count} new ${count === 1 ? 'reply' : 'replies'}`} data-tip={`${count} new ${count === 1 ? 'reply' : 'replies'} since you last read this channel`}>{count > 99 ? '99+' : count}</span>
   return null
 }

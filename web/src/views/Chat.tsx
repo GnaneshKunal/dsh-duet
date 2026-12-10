@@ -220,7 +220,7 @@ function TaskChange({ task, onOpen }: { task: Task; onOpen?: (id: string) => voi
   const shown = [...task.changes].reverse()
   const what = shown.slice(0, 2).join(' · ') + (shown.length > 2 ? ` · +${shown.length - 2}` : '')
   return (
-    <button className="task-change" onClick={() => onOpen?.(task.id)} disabled={onOpen === undefined} title={shown.join('\n')}>
+    <button className="task-change" onClick={() => onOpen?.(task.id)} disabled={onOpen === undefined} data-tip={`A task from here changed things elsewhere: ${shown.join(', ')}. Open the task`}>
       <ListChecks size={15} strokeWidth={1.9} />
       <span className="task-change-title">{task.title}</span>
       <span className="task-change-what">{what}</span>

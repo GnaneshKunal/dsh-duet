@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Laptop, ListChecks, MessageCircle, PanelRight, SlidersHorizontal, SquarePen } from 'lucide-react'
+import { Laptop, ListChecks, MessageCircle, PanelLeftOpen, PanelRight, SlidersHorizontal, SquarePen, X } from 'lucide-react'
 import { ApiError, api, type Approval, type Bootstrap, type Channel, type MadeFile, type Note, type Schedule, type ScheduleEvent, type Suggestion, type Task, type TrackedItem } from './api'
 import { showNote, useNotifications, type NotifyState } from './notify'
 import { Mark, MenuGlyph } from './components/Glyphs'
@@ -16,6 +16,7 @@ import { EFFORTS, LISTENERS, PAUSES, SPEEDS, VOICES, setVoicePrefs, voicePrefs, 
 import { claimIntent, haptic, setBadge, transition } from './native'
 import { Tasks, dueLabel, isDue } from './views/Tasks'
 import { NowBar } from './components/NowBar'
+import { Tooltip } from './components/Tooltip'
 import { Make, Viewer, fileFromPath } from './views/Make'
 import { FileLinks } from './components/Prose'
 import { Computer } from './views/Computer'
@@ -30,6 +31,19 @@ const TABS = [
 ] as const
 
 const PANEL = 'duet:panel'
+const SIDEBAR = 'duet:sidebar'
+
+/** True on screens wide enough for the side panel as a column. */
+function useWide() {
+  const [wide, setWide] = useState(() => matchMedia('(min-width: 1100px)').matches)
+  useEffect(() => {
+    const query = matchMedia('(min-width: 1100px)')
+    const update = () => setWide(query.matches)
+    query.addEventListener('change', update)
+    return () => query.removeEventListener('change', update)
+  }, [])
+  return wide
+}
 
 const LAST_CHANNEL = 'duet:last-channel'
 const ORDER: Tab[] = ['chat', 'tasks', 'make', 'computer']
@@ -81,6 +95,10 @@ export function App() {
   const openLink = useCallback((path: string) => setLinked({ file: fileFromPath(path), made: false }), [])
   /** Wide screens: the panel beside the conversation. */
   const [panel, setPanel] = useState(() => localStorage.getItem(PANEL) !== 'off')
+  /** Below the wide layout the panel opens as a sheet instead of a column. */
+  const [panelSheet, setPanelSheet] = useState(false)
+  const [sidebarOpen, setSidebarOpen] = useState(() => localStorage.getItem(SIDEBAR) !== 'off')
+  const wide = useWide()
   const [channels, setChannels] = useState<Channel[]>(() => recall<Bootstrap>('boot')?.channels ?? [])
   /** Bumped when files or routines may have changed on the host. */
   const [rev, setRev] = useState(0)
@@ -313,7 +331,7 @@ export function App() {
       setTab(id)
     }, to > from ? 'forward' : to < from ? 'back' : 'fade')
   }
-  const channelList = (sections?: ReactNode) => (
+  const channelList = (sections?: ReactNode, onCollapse?: () => void) => (
     <ChannelList
       channels={channels}
       unread={unread}
@@ -323,6 +341,7 @@ export function App() {
       onCreate={createChannel}
       onRemove={removeChannel}
       sections={sections}
+      onCollapse={onCollapse}
     />
   )
   // On a wide screen the sections sit in the sidebar and the bottom bar goes away.
@@ -332,7 +351,7 @@ export function App() {
         <button key={id} className="channel" aria-current={tab === id && linked === undefined ? 'page' : undefined} onClick={() => go(id)}>
           <span className="channel-icon"><Icon size={18} strokeWidth={1.8} /></span>
           <span className="channel-name">{label}</span>
-          {id === 'tasks' && attention > 0 && <span className="side-count">{attention}</span>}
+          {id === 'tasks' && attention > 0 && <span className="side-count" data-tip={`${attention} ${attention === 1 ? 'thing needs' : 'things need'} you in Tasks: finished tasks to look at, approvals, offers and due items`}>{attention}</span>}
         </button>
       ))}
     </nav>
@@ -340,7 +359,10 @@ export function App() {
 
   return (
     <div className="app">
-      <aside className="sidebar">{channelList(sideTabs)}</aside>
+      <Tooltip />
+      <aside className={`sidebar${sidebarOpen ? '' : ' collapsed'}`}>
+        {channelList(sideTabs, () => { setSidebarOpen(false); localStorage.setItem(SIDEBAR, 'off') })}
+      </aside>
 
       <Drawer open={drawer} onOpenChange={setDrawer}>{channelList()}</Drawer>
 
@@ -364,19 +386,24 @@ export function App() {
           />
         )}
         <header className="topbar">
-          <button className="bar-button menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
+          {!sidebarOpen && (
+            <button className="bar-button sidebar-open" aria-label="Show the sidebar" data-tip="Show the sidebar: channels and sections" onClick={() => { setSidebarOpen(true); localStorage.setItem(SIDEBAR, 'on') }}>
+              <PanelLeftOpen size={17} strokeWidth={1.8} />
+            </button>
+          )}
+          <button className="bar-button menu-button" aria-label="Channels" data-tip="Your channels" onClick={() => setDrawer(true)}>
             <MenuGlyph />
             {(unread.size > 0 || approvals.some(a => a.taskId === undefined && a.channelId !== channelId)) && <span className="badge" aria-label="Something new" />}
           </button>
           <div className="topbar-center">
-            <button className="bar-button home-button" aria-label="Main thread" onClick={() => {
+            <button className="bar-button home-button" aria-label="Main thread" data-tip="Go to Everything, the main thread" onClick={() => {
               const main = channels.find(c => c.main)
               if (main !== undefined) openChannel(main.id)
             }}>
               <Mark size={24} />
             </button>
             {tab !== 'computer' && channel !== undefined && (!channel.main || tab === 'chat') && (
-              <button className="channel-chip" aria-label="Channel settings" onClick={() => setSheet(true)}>
+              <button className="channel-chip" aria-label="Channel settings" data-tip="Channel settings: its name and standing rules" onClick={() => setSheet(true)}>
                 {channel.main ? 'Everything' : <><span>#</span>{channel.name}</>}
                 {channel.rules.length > 0 && <i title="This channel has rules" />}
                 <SlidersHorizontal size={13} />
@@ -389,14 +416,18 @@ export function App() {
             <button
               className="bar-button panel-toggle"
               aria-label="Side panel"
+              data-tip={wide ? 'Show or hide the side panel: upcoming meetings, tasks and files' : 'Upcoming meetings, tasks and files for this channel'}
               aria-pressed={panel}
-              onClick={() => setPanel(shown => { localStorage.setItem(PANEL, shown ? 'off' : 'on'); return !shown })}
+              onClick={() => {
+                if (!wide) return setPanelSheet(true)
+                setPanel(shown => { localStorage.setItem(PANEL, shown ? 'off' : 'on'); return !shown })
+              }}
             >
               <PanelRight size={17} strokeWidth={1.8} />
             </button>
           )}
           <div className="account">
-            <button className="avatar" aria-label="Account" aria-expanded={account} onClick={() => setAccount(v => !v)}>
+            <button className="avatar" aria-label="Account" data-tip="Settings: voice, dictation, phone access" aria-expanded={account} onClick={() => setAccount(v => !v)}>
               {initial}
             </button>
             {account && (
@@ -417,10 +448,14 @@ export function App() {
         )}
         {linked === undefined && tab === 'chat' && (
           <NowBar
-            schedule={schedule}
+            key={channel?.id}
+            // A channel shows its own meetings, items and tasks; Everything shows all of them.
+            schedule={channel === undefined || channel.main ? schedule : { ...schedule, events: schedule.events.filter(e => e.channelId === channel.id) }}
+            scope={channel === undefined || channel.main ? undefined : channel.name}
             channels={channels}
-            due={items.filter(i => i.status === 'open' && ['late', 'today'].includes(dueLabel(i.due)?.tone ?? '')).length}
-            waiting={tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length + approvals.filter(a => a.taskId === undefined).length}
+            due={items.filter(i => i.status === 'open' && (channel === undefined || channel.main || i.channelId === channel.id) && ['late', 'today'].includes(dueLabel(i.due)?.tone ?? '')).length}
+            waiting={tasks.filter(t => (channel === undefined || channel.main || t.channelId === channel.id) && (t.status === 'review' || approvals.some(a => a.taskId === t.id))).length
+              + approvals.filter(a => a.taskId === undefined && (channel === undefined || channel.main || a.channelId === channel.id)).length}
             onTasks={() => go('tasks')}
             onAsk={event => { void askAbout(event).catch(() => {}) }}
           />
@@ -483,24 +518,39 @@ export function App() {
           {TABS.map(({ id, label, icon: Icon }) => (
             <button key={id} className="tab" aria-label={label} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
               <Icon size={24} strokeWidth={1.8} />
-              {id === 'tasks' && attention > 0 && <span className="tab-count">{attention}</span>}
+              {id === 'tasks' && attention > 0 && <span className="tab-count" data-tip={`${attention} ${attention === 1 ? 'thing needs' : 'things need'} you in Tasks: finished tasks to look at, approvals, offers and due items`}>{attention}</span>}
             </button>
           ))}
         </nav>
       </main>
-      {panel && tab === 'chat' && linked === undefined && channel !== undefined && (
-        <ChannelPanel
-          channel={channel}
-          tasks={scopedTasks}
-          approvals={approvals}
-          rev={rev}
-          onOpenTask={id => { setTaskId(id); go('tasks') }}
-          onOpenFile={file => setLinked({ file, made: true })}
-          onAllTasks={() => go('tasks')}
-          onAllFiles={() => go('make')}
-          onSettings={() => setSheet(true)}
-        />
-      )}
+      {tab === 'chat' && linked === undefined && channel !== undefined && ((wide && panel) || (!wide && panelSheet)) && (() => {
+        const body = (
+          <ChannelPanel
+            channel={channel}
+            tasks={scopedTasks}
+            approvals={approvals}
+            events={channel.main ? schedule.events : schedule.events.filter(e => e.channelId === channel.id)}
+            rev={rev}
+            onOpenTask={id => { setPanelSheet(false); setTaskId(id); go('tasks') }}
+            onOpenFile={file => { setPanelSheet(false); setLinked({ file, made: true }) }}
+            onAllTasks={() => { setPanelSheet(false); go('tasks') }}
+            onAllFiles={() => { setPanelSheet(false); go('make') }}
+            onAsk={event => { setPanelSheet(false); void askAbout(event).catch(() => {}) }}
+          />
+        )
+        if (wide) return <aside className="panel" aria-label={channel.main ? 'Everything' : `About #${channel.name}`}>{body}</aside>
+        return (
+          <div className="scrim sheet-scrim" onClick={() => setPanelSheet(false)}>
+            <div className="sheet panel-sheet" role="dialog" aria-label={channel.main ? 'Everything' : `About #${channel.name}`} onClick={event => event.stopPropagation()}>
+              <div className="sheet-head">
+                <h2>{channel.main ? 'Everything' : `#${channel.name}`}</h2>
+                <button type="button" className="icon-button" aria-label="Close" onClick={() => setPanelSheet(false)}><X size={20} /></button>
+              </div>
+              {body}
+            </div>
+          </div>
+        )
+      })()}
       </FileLinks.Provider>
       </VoiceMode.Provider>
     </div>
