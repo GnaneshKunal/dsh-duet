@@ -52,6 +52,16 @@ const TRACK_DESCRIPTION = [
   'Call it when the person commits to something or is asked for something with a deadline, whether they said it here or you read it in mail, Slack, a calendar invite or a document while working.',
   'Decide yourself: if it is clearly theirs to do and missing it would matter, track it without asking, then say so in one short line.',
   'Do not track work you are about to do yourself (use start_task for that), things already on their calendar as plain meetings, or other people\'s deadlines.',
+  'Routine pings (review requests, mentions, FYIs) do not each get an item: several of one kind are one line in your reply, such as "6 merge requests are waiting on you". Track one on its own only when it has a date or someone is blocked on it.',
+  'Set critical to true only when a customer, their manager or someone outside the team is waiting, when production, money, legal or a hard external date is involved, or when the person said it matters. Most items are not critical.',
+  'Always pass link when the item came from somewhere with an address (the merge request, the message, the mail, the ticket), so a later check can open it.',
+].join(' ')
+
+const UPDATE_DESCRIPTION = [
+  'Change one tracked item: close it, or correct its title, due date, note, link or critical flag. Take the id from list_tracked.',
+  'To close, pass done: true with evidence (what shows it is finished) and certain.',
+  'certain is true only when the person said it is done, or the source shows it plainly: the merge request is merged or closed, the reply was sent, the invite was answered, the ticket is resolved. A guess, or someone saying it will be done, is not certain.',
+  'Close without asking: you do not need permission to close an ordinary item you are certain about, and you do not announce it. The tool decides what happens for the rest and tells you; follow what it returns.',
 ].join(' ')
 
 export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, startTask, createChannel, alert, tracker, suggestions, ownerOf }) {
@@ -158,11 +168,13 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, s
       due: { type: 'string', description: 'When it is due, in the person\'s time zone: "2026-12-19", or "2026-12-19T17:00" when a time was given. Leave out when no date is known; do not guess one.' },
       source: { type: 'string', description: 'Where it came from, a few words: "Slack #payments", "mail from Priya", "chat".' },
       note: { type: 'string', description: 'Optional. One line of context the title does not carry: who asked, what "done" means.' },
+      link: { type: 'string', description: 'The address of the thing itself: the merge request, message, mail or ticket. Pass it whenever there is one.' },
+      critical: { type: 'boolean', description: 'true only when a customer, manager or outside party is waiting, or production, money, legal or a hard external date is involved, or the person said it matters.' },
     },
     output: text,
     async execute(args, exec) {
       const owner = duetOwner(exec, TRACK_TOOL)
-      const { item, existing } = await tracker.add({ title: args.title, due: args.due, source: args.source, note: args.note, channelId: owner.channelId })
+      const { item, existing } = await tracker.add({ title: args.title, due: args.due, source: args.source, note: args.note, link: args.link, critical: args.critical, channelId: owner.channelId })
       const when = item.due === undefined ? 'no due date' : `due ${item.due}`
       return existing
         ? `Already tracked as "${item.title}" (${when}, id ${item.id.slice(0, 8)}); nothing was added.`
@@ -183,20 +195,46 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, s
 
   ctx.effect(() => registry.register(defineTool({
     name: UPDATE_TRACKED_TOOL,
-    description: 'Change one tracked item: mark it done when the person says it is finished or you can see that it is, or correct its title, due date or note. Take the id from list_tracked.',
+    description: UPDATE_DESCRIPTION,
     parameters: {
       id: { type: 'string', required: true, description: 'The item id from list_tracked or track_item.' },
-      done: { type: 'boolean', description: 'true marks it done; false reopens it.' },
+      done: { type: 'boolean', description: 'true closes it; false reopens it.' },
+      evidence: { type: 'string', description: 'With done: true. One line on what shows it is finished: "MR !482 was merged at 14:10", "they said so in chat".' },
+      certain: { type: 'boolean', description: 'With done: true. true when the person said so or the source shows it plainly; false when it only looks finished.' },
+      link: { type: 'string', description: 'The address of the thing itself, when it was missing.' },
+      critical: { type: 'boolean', description: 'Correct the critical flag.' },
       title: { type: 'string', description: 'A corrected title.' },
       due: { type: 'string', description: 'A new due date, "2026-12-19" or "2026-12-19T17:00".' },
       note: { type: 'string', description: 'A replacement note.' },
     },
     output: text,
     async execute(args, exec) {
-      duetOwner(exec, UPDATE_TRACKED_TOOL)
-      const item = await tracker.update(String(args.id ?? '').trim(), { done: args.done, title: args.title, due: args.due, note: args.note })
-      if (item === undefined) return `No tracked item has the id ${args.id}. Call list_tracked for the current ids.`
-      return item.status === 'done' ? `Marked "${item.title}" done.` : `Updated "${item.title}" (${item.due === undefined ? 'no due date' : `due ${item.due}`}).`
+      const owner = duetOwner(exec, UPDATE_TRACKED_TOOL)
+      const id = String(args.id ?? '').trim()
+      const current = tracker.get(id)
+      if (current === undefined) return `No tracked item has the id ${args.id}. Call list_tracked for the current ids.`
+      const fields = { title: args.title, due: args.due, note: args.note, link: args.link, critical: args.critical }
+      if (args.done !== true) {
+        const item = await tracker.update(id, { ...fields, done: args.done })
+        return args.done === false ? `Reopened "${item.title}".` : `Updated "${item.title}" (${item.due === undefined ? 'no due date' : `due ${item.due}`}).`
+      }
+      if (current.status === 'done') return `"${current.title}" is already closed.`
+      const evidence = String(args.evidence ?? '').trim()
+      if (evidence.length === 0) throw new Error('evidence is required with done: true: one line on what shows it is finished')
+      const critical = args.critical ?? current.critical === true
+      // The rule lives here, not in the prompt: only a critical item with unclear evidence reaches the person as a question.
+      if (args.certain !== true) {
+        await tracker.update(id, fields)
+        if (!critical) return `Left "${current.title}" open: it is not certain. Say nothing about it; a later check will look again.`
+        const asked = await suggestions.askClose({ item: current, evidence, channelId: owner.channelId })
+        return asked
+          ? `Left "${current.title}" open and asked the person with a card whether to close it. Do not ask again yourself; at most mention the card in one short line.`
+          : `Left "${current.title}" open. The person was already asked about closing it recently; say nothing more about it.`
+      }
+      const item = await tracker.update(id, { ...fields, done: true, by: 'duet', evidence })
+      return critical
+        ? `Closed "${item.title}". It was critical, so tell the person in one short line that you closed it and why; they can reopen it in the Tasks tab.`
+        : `Closed "${item.title}" quietly. Do not announce it on its own; count it in a wrap or brief if one is being written.`
     },
   })), 'duet: update_tracked tool')
 
@@ -216,13 +254,15 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, s
       due: { type: 'string', description: 'For "track": "2026-12-19" or "2026-12-19T17:00", when a date is known.' },
       source: { type: 'string', description: 'For "track": where it came from, a few words.' },
       note: { type: 'string', description: 'For "track": optional one line of context.' },
+      link: { type: 'string', description: 'For "track": the address of the thing itself, when there is one.' },
+      critical: { type: 'boolean', description: 'For "track": true only for what a customer, manager or outside party is waiting on, or production, money, legal or a hard external date.' },
     },
     output: text,
     async execute(args, exec) {
       const owner = duetOwner(exec, SUGGEST_TOOL)
       return suggestions.offer({
         kind: String(args.kind ?? '').trim().toLowerCase(), title: args.title, why: args.why, instructions: args.instructions,
-        acts: args.acts_for_person, due: args.due, source: args.source, note: args.note,
+        acts: args.acts_for_person, due: args.due, source: args.source, note: args.note, link: args.link, critical: args.critical,
         name: args.name, focus: args.focus, time: args.time, days: args.days, channelId: owner.channelId,
       })
     },
