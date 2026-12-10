@@ -145,16 +145,26 @@ h1, h2, p { margin: 0; }
 .prose th, .prose td { padding: 6px 10px; border-bottom: 0.5px solid var(--line); text-align: left; }
 .prose blockquote { padding-left: 12px; border-left: 3px solid var(--line); color: var(--soft); }
 
-.steps { align-self: flex-start; max-width: 88%; color: var(--soft); font-size: 14px; }
-.steps-toggle { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px 3px 4px; border-radius: 999px; color: inherit; }
-.steps-toggle:hover { background: var(--hover); }
-.steps-toggle .chevron { transition: transform 0.15s ease; }
+/* What Duet did for an answer: a quiet pill that opens into a short timeline. */
+.steps { align-self: flex-start; max-width: min(88%, 560px); color: var(--soft); font-size: 13px; }
+.steps-toggle { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; padding: 4px 10px 4px 5px; border: 1px solid var(--line, rgba(127,127,127,0.18)); border-radius: 999px; color: inherit; line-height: 1.2; }
+.steps-toggle:hover { background: var(--hover); color: var(--ink); }
+.steps-icon { display: grid; place-items: center; flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--hover, rgba(127,127,127,0.12)); }
+.steps-icon .dots { transform: scale(0.7); }
+.steps-sources { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.steps-count { flex: none; opacity: 0.75; }
+.steps-count::before { content: '·'; margin-right: 6px; }
+.steps-toggle .chevron { flex: none; opacity: 0.7; transition: transform 0.15s ease; }
 .steps-toggle[aria-expanded='true'] .chevron { transform: rotate(90deg); }
-.steps ul { list-style: none; margin: 4px 0 2px; padding: 0 0 0 8px; display: grid; gap: 4px; }
-.steps li { display: flex; gap: 8px; align-items: baseline; }
-.steps li svg, .steps li .dots { flex: none; position: relative; top: 2px; }
-.steps li span:last-child { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; overflow-wrap: anywhere; }
-.steps li[data-status='failed'] { color: var(--red); }
+.steps-list { list-style: none; margin: 8px 0 2px 13px; padding: 0 0 0 14px; border-left: 1px solid var(--line, rgba(127,127,127,0.2)); display: grid; gap: 7px; }
+.steps-list li { position: relative; line-height: 1.45; }
+.step-text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.step-dot { position: absolute; left: -23px; top: 2px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--bg); color: var(--green); }
+.steps-list li[data-status='failed'] .step-dot, .steps-list li[data-status='failed'] .step-action { color: var(--red); }
+.steps-list li[data-status='running'] .step-dot { color: var(--soft); }
+.step-source { display: inline-block; margin-right: 7px; padding: 0 6px; border-radius: 5px; background: var(--hover, rgba(127,127,127,0.12)); color: var(--ink); font-size: 11.5px; font-weight: 600; line-height: 18px; }
+.step-action { color: var(--ink); opacity: 0.8; }
+.step-action.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 
 .working { align-self: flex-start; display: flex; align-items: center; gap: 10px; padding: 6px 4px; color: var(--blue); font-size: 15px; max-width: 88%; }
 .working span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -591,7 +601,6 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
   .bubble.user { background: var(--card); box-shadow: var(--lift); }
   .prose pre { padding: 9px 12px; border-radius: 10px; }
   .steps { font-size: 12.5px; }
-  .steps li span:last-child { font-size: 12px; }
   .working { font-size: 13px; }
   .notice, .bubble-note { font-size: 12.5px; }
   .empty h2 { font-size: 18px; }
@@ -858,3 +867,8 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .done-tick { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--green); color: var(--card); }
 .task-icon.done { color: var(--card); }
 @media (min-width: 900px) { .done-tick { width: 18px; height: 18px; } .done-tick svg { width: 11px; height: 11px; } }
+
+/* A message another channel sent into this one. */
+.handoff { align-self: stretch; padding: 10px 14px; border: 1px dashed var(--line, rgba(127,127,127,0.3)); border-radius: 14px; color: var(--ink); font-size: 14px; }
+.handoff-from { display: inline-flex; align-items: center; gap: 3px; margin-bottom: 4px; color: var(--blue); font-size: 12px; font-weight: 650; }
+.handoff p:last-child { margin-bottom: 0; }

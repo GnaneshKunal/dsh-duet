@@ -21,6 +21,7 @@ const DESCRIPTION = [
 export const CHANNEL_TOOL = 'create_channel'
 
 export const NOTIFY_TOOL = 'notify_user'
+export const MESSAGE_TOOL = 'message_channel'
 
 const NOTIFY_DESCRIPTION = [
   'Send the person a notification on their phone and computer, even when Duet is closed.',
@@ -65,7 +66,7 @@ const UPDATE_DESCRIPTION = [
   'Close without asking: you do not need permission to close an ordinary item you are certain about, and you do not announce it. The tool decides what happens for the rest and tells you; follow what it returns.',
 ].join(' ')
 
-export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, isScheduleSession, startTask, createChannel, alert, tracker, suggestions, ownerOf, schedule }) {
+export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, isScheduleSession, startTask, createChannel, messageChannel, alert, tracker, suggestions, ownerOf, schedule }) {
   const [{ defineTool }, { AgentToolRegistry }] = await Promise.all([
     hostImport('@deepseek-ai/dsh-tools'),
     hostImport('@deepseek-ai/dsh-tools/pipeline'),
@@ -78,7 +79,7 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, i
     const sessionId = agent?.session?.id
     if (typeof sessionId !== 'string') return
     registry.set(agent, isChannelSession(sessionId)
-      ? [TOOL_NAME, CHANNEL_TOOL, NOTIFY_TOOL, ...TRACK_TOOLS, SCHEDULE_TOOL]
+      ? [TOOL_NAME, CHANNEL_TOOL, MESSAGE_TOOL, NOTIFY_TOOL, ...TRACK_TOOLS, SCHEDULE_TOOL]
       : isTaskSession(sessionId) ? TRACK_TOOLS
         : isScheduleSession(sessionId) ? [SCHEDULE_TOOL] : [])
   }
@@ -131,6 +132,32 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, i
       return `Created channel #${result.channel.name}${rules.length > 0 ? ' with its standing rules' : ' without standing rules'}.${first.length > 0 ? ' It has started on the first message.' : ''} Tell the person it is in their channel list${rules.length > 0 ? ' and that the rules are in its settings' : ''}.`
     },
   })), 'duet: create_channel tool')
+
+  ctx.effect(() => registry.register(defineTool({
+    name: MESSAGE_TOOL,
+    description: [
+      'Send a message into another of the person\'s Duet channels (or "everything", the main thread). It starts a turn there at once: that channel\'s agent reads it with its own rules and tools and does what it asks, and the person sees it in that channel as a message from this one.',
+      'Use it when the person asks you to tell, ask or set something up in another channel: for example creating routines that belong there (routines deliver into the channel that creates them), handing over findings, or asking it a question.',
+      'The other channel cannot see this conversation, so write the message as a complete request with everything it needs (paths in made/ are fine). It is between your own channels; it does not reach Slack or anyone else.',
+      'Afterwards tell the person in one line which channel it went to. Its answer appears there, not here.',
+    ].join(' '),
+    parameters: {
+      channel: { type: 'string', required: true, description: 'The channel name without #, for example "b2b", or "everything" for the main thread.' },
+      message: { type: 'string', required: true, description: 'The complete, self-contained message.' },
+    },
+    output: {
+      schema: { type: 'string' },
+      render: (_args, value) => [{ type: 'text', text: value }],
+    },
+    async execute(args, exec) {
+      const sessionId = exec.agent?.session?.id
+      if (typeof sessionId !== 'string' || !isChannelSession(sessionId)) throw new Error(`${MESSAGE_TOOL} is only available in a Duet channel`)
+      const message = String(args.message ?? '').trim()
+      if (message.length === 0) throw new Error('message must not be empty')
+      const where = await messageChannel({ fromSessionId: sessionId, to: args.channel, message: message.slice(0, 8000) })
+      return `Sent to ${where}; its agent is working on it there. Tell the person to look in ${where} for the answer.`
+    },
+  })), 'duet: message_channel tool')
 
   ctx.effect(() => registry.register(defineTool({
     name: NOTIFY_TOOL,

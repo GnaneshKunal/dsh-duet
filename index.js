@@ -31,8 +31,8 @@ import { registerTaskTool } from './src/host/tasktool.js'
 import { createTracker } from './src/host/track.js'
 import { createSuggestions } from './src/host/suggest.js'
 import { createSchedule } from './src/host/schedule.js'
-import { STARTERS, isQuietReply, timing } from './src/host/routines.js'
-import { RULES_END, RULES_START, TASK_UPDATE, changeOf, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
+import { CHANNEL_STARTER, STARTERS, isQuietReply, starterOf, timing } from './src/host/routines.js'
+import { HANDOFF, RULES_END, RULES_START, TASK_UPDATE, changeOf, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
 export const inject = ['webServer', 'typertGateway', 'connection', 'tools', 'agents']
@@ -485,6 +485,28 @@ export async function apply(ctx, config = {}) {
   }
 
   const isChannelSession = sessionId => store.channels.some(c => c.sessionId === sessionId)
+
+  /**
+   * One channel's agent hands an instruction to another channel. It starts a
+   * turn there, and that channel's page shows it as a message from the first.
+   */
+  async function messageChannel({ fromSessionId, to, message }) {
+    const from = store.channels.find(c => c.sessionId === fromSessionId)
+    const wanted = String(to ?? '').trim().replace(/^#+/, '').toLowerCase()
+    const target = ['everything', 'main'].includes(wanted)
+      ? await ensureMain()
+      : store.channels.find(c => !c.main && c.name.toLowerCase() === wanted)
+    if (target === undefined) {
+      const names = store.channels.filter(c => !c.main).map(c => `#${c.name}`).join(', ')
+      throw new Error(`there is no channel #${wanted}. The channels are: Everything, ${names}`)
+    }
+    if (target.sessionId === fromSessionId) throw new Error('that is this channel; just do it here')
+    const label = from === undefined || from.main ? 'Everything' : `#${from.name}`
+    const ruled = withRules(target, `${HANDOFF}${label}]\n\n${message}`)
+    await host.prompt(target.sessionId, ruled.text)
+    ruled.delivered()
+    return target.main ? 'Everything' : `#${target.name}`
+  }
   /** Create a channel, from the page or from the agent. Names are unique, ignoring case. */
   async function createChannel({ name: rawName, firstMessage, rules }) {
     const channelName = String(rawName ?? '').trim().replace(/^#+/, '').slice(0, 60)
@@ -615,7 +637,7 @@ export async function apply(ctx, config = {}) {
     return () => { clearTimeout(first); clearInterval(timer) }
   }, 'duet: schedule refresh')
 
-  const taskTool = await registerTaskTool(ctx, { isChannelSession, isTaskSession, isScheduleSession, startTask, createChannel, alert, tracker, suggestions, ownerOf, schedule }).catch(error => {
+  const taskTool = await registerTaskTool(ctx, { isChannelSession, isTaskSession, isScheduleSession, startTask, createChannel, messageChannel, alert, tracker, suggestions, ownerOf, schedule }).catch(error => {
     // Chat still works without it; tasks can be added from the Tasks tab.
     logger.warn(`duet: start_task tool unavailable (${error instanceof Error ? error.message : String(error)})`)
     return { refresh() {} }
@@ -650,8 +672,10 @@ export async function apply(ctx, config = {}) {
     startersFresh = true
     const added = store.state.starters ?? {}
     const entries = await host.invoke('schedule', 'catalog', {})
-    for (const starter of STARTERS) {
-      const entry = (Array.isArray(entries) ? entries : []).find(e => e?.id === added[starter.kind] && e.status !== 'ended')
+    for (const [key, id] of Object.entries(added)) {
+      const starter = starterOf(key)
+      if (starter === undefined) continue
+      const entry = (Array.isArray(entries) ? entries : []).find(e => e?.id === id && e.status !== 'ended')
       const lead = starter.prompt.slice(0, starter.prompt.indexOf('.') + 1)
       if (entry === undefined || entry.prompt === starter.prompt || !String(entry.prompt).startsWith(lead)) continue
       await host.invoke('schedule', 'edit', { request: { id: entry.id, action: 'update', patch: { prompt: starter.prompt } } })
@@ -945,27 +969,35 @@ export async function apply(ctx, config = {}) {
     },
 
     // Routines offered for one tap. One that is already scheduled is marked, not offered twice.
-    'GET routines/starters': async (_req, res) => {
+    // A channel other than the main one also gets its own digest, offered first.
+    'GET routines/starters': async (req, res) => {
       const live = new Set((await routineList()).map(r => r.id))
       const added = store.state.starters ?? {}
+      const channel = store.channel(new URL(req.url, 'http://duet.invalid').searchParams.get('channel') ?? '')
+      const own = channel !== undefined && !channel.main
+        ? [{ ...CHANNEL_STARTER, kind: `${CHANNEL_STARTER.kind}:${channel.id}`, title: `#${channel.name} digest` }]
+        : []
       sendJson(res, 200, {
-        starters: STARTERS.map(({ kind, title, about, time, days }) => ({ kind, title, about, time, days, added: live.has(added[kind]) })),
+        starters: [...own, ...STARTERS].map(({ kind, title, about, time, days }) => ({ kind, title, about, time, days, added: live.has(added[kind]) })),
       })
     },
 
     'POST routines/starters': async (req, res) => {
       const body = await readJson(req)
-      const starter = STARTERS.find(s => s.kind === body.kind)
+      const starter = starterOf(body.kind ?? '')
       if (starter === undefined) return sendJson(res, 404, { error: 'no such routine' })
+      // A channel digest belongs to the channel its key names, wherever it was added from.
+      const digestOf = starter === CHANNEL_STARTER ? store.channel(String(body.kind).slice(CHANNEL_STARTER.kind.length + 1)) : undefined
+      if (starter === CHANNEL_STARTER && (digestOf === undefined || digestOf.main)) return sendJson(res, 404, { error: 'no such channel' })
       const entry = await addRoutine({
-        title: starter.title,
+        title: digestOf !== undefined ? `#${digestOf.name} digest` : starter.title,
         prompt: starter.prompt,
         time: typeof body.time === 'string' && body.time.length > 0 ? body.time : starter.time,
         days: starter.days,
-        channelId: body.channelId,
+        channelId: digestOf?.id ?? body.channelId,
         clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
       })
-      store.state.starters = { ...(store.state.starters ?? {}), [starter.kind]: entry?.id }
+      store.state.starters = { ...(store.state.starters ?? {}), [body.kind]: entry?.id }
       await store.save()
       sendJson(res, 201, { routines: await routineList() })
     },

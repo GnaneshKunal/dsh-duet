@@ -14,7 +14,7 @@ export interface Step {
 }
 
 export type Item =
-  | { kind: 'user'; key: string; text: string; time: number; pending?: boolean; failed?: boolean }
+  | { kind: 'user'; key: string; text: string; time: number; pending?: boolean; failed?: boolean; from?: string }
   | { kind: 'assistant'; key: string; text: string; time: number }
   | { kind: 'steps'; key: string; steps: Step[] }
 
@@ -42,7 +42,7 @@ function applyEvent(thread: Thread, event: WireEvent): Thread {
   switch (event.type) {
     case 'user/message': {
       const key = `u:${event.rpcId ?? event.id}`
-      const item: Item = { kind: 'user', key, text: event.text, time: event.time }
+      const item: Item = { kind: 'user', key, text: event.text, time: event.time, from: event.from }
       const index = items.findIndex(i => i.key === key)
       return { ...thread, items: index === -1 ? [...items, item] : items.map((i, n) => (n === index ? item : i)) }
     }
@@ -54,7 +54,7 @@ function applyEvent(thread: Thread, event: WireEvent): Thread {
         items: [...items, { kind: 'assistant', key: `a:${event.seq}`, text: event.text, time: event.time }],
       }
     case 'tool/call': {
-      const step: Step = { callId: event.callId, label: event.label, status: 'running' }
+      const step: Step = { callId: event.callId, label: event.label, status: event.done === true ? (event.failed === true ? 'failed' : 'done') : 'running' }
       const last = items[items.length - 1]
       // Consecutive tool calls collapse into one group.
       if (last?.kind === 'steps') {

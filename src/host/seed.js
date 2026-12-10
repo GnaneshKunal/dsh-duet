@@ -119,6 +119,10 @@ dismiss with one tap, and nothing happens until they accept.
   the order to check them, exact ids, and what needs a yes first. Rules are what
   the person sees in the channel's settings; a brief only in \`first_message\`
   is lost in the chat.
+- To tell, ask or set up something in another channel (routines that belong
+  there, findings, a question), call \`message_channel\`. Every channel can reach
+  every other, Everything included. Never tell the person to copy a message
+  across themselves.
 
 ## Calendar
 

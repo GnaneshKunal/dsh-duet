@@ -42,7 +42,43 @@ export const STARTERS = [
     about: 'Friday look back and ahead: what slipped, what is due next week.',
     prompt: `Weekly review. ${SOURCES} Call list_tracked. ${CLOSING} Cover: what slipped this week and is still open; what is due next week; next week's heavy days on the calendar. Suggest one thing to drop or hand off if the list is long. Call notify_user with a one-line summary.`,
   },
+  {
+    kind: 'reviews', title: 'Review queue', time: '10:30', days: 'weekdays',
+    about: 'Merge requests and tickets waiting on you, oldest first, so nobody is blocked on your review.',
+    prompt: `Review queue. ${SOURCES} Find merge requests or pull requests where the person is a reviewer or assignee and has not approved or commented since the last push, and tickets assigned to them that have not moved in three days or more. List them oldest first with how long each has waited. Offer with suggest to summarise any large one. Do not approve, comment or change anything. ${QUIET} ${TELL}`,
+  },
+  {
+    kind: 'followups', title: 'Waiting on others', time: '12:30', days: 'weekdays',
+    about: 'Things you asked of people that got no answer in two days, with a nudge drafted for each.',
+    prompt: `Waiting on others. ${SOURCES} Look at mail and chat the person sent in the last week that asked someone else for something (an answer, a file, a review, a date) and got no reply for two working days or more. For each, say who, what and since when, and offer with suggest to draft a short nudge. Never send anything. ${QUIET} ${TELL}`,
+  },
+  {
+    kind: 'prep', title: 'Prep for tomorrow', time: '17:30', days: 'weekdays',
+    about: 'For tomorrow\'s meetings that matter, the threads, docs and open questions to read first.',
+    prompt: `Prep for tomorrow. ${SOURCES} Read tomorrow's calendar. Skip focus time, declined events and routine standups. For each remaining meeting, find the mail threads, chat, docs and tickets it is about, and give two or three lines: what it is for, what is open, what the person should have ready. ${TRACKING} ${QUIET} ${TELL}`,
+  },
+  {
+    kind: 'monday', title: 'Monday plan', time: '09:00', days: 'mon',
+    about: 'The week ahead: busy days, what is due, and the three things worth doing first.',
+    prompt: `Monday plan. ${SOURCES} Call list_tracked. ${CLOSING} Cover: this week's calendar, naming the heavy days; what is due this week; then pick the three things most worth doing first, and say why in a few words. Call notify_user with the three.`,
+  },
 ]
+
+/**
+ * One starter per channel: a digest of what belongs there. The channel's own
+ * rules say what that is, and its session already carries them.
+ */
+export const CHANNEL_STARTER = {
+  kind: 'digest', time: '10:00', days: 'weekdays',
+  about: 'What came in since yesterday that belongs in this channel: mail, chat, merge requests and tickets, by this channel\'s rules.',
+  prompt: `Channel digest. ${SOURCES} Call list_tracked. Go through mail, chat, merge requests and tickets from the last working day and keep only what belongs in this channel by its rules. ${CLOSING} ${TRACKING} ${QUIET} ${TELL}`,
+}
+
+/** The starter a stored key names: "morning", or "digest:<channel id>". */
+export function starterOf(key) {
+  const kind = String(key).split(':')[0]
+  return kind === CHANNEL_STARTER.kind ? CHANNEL_STARTER : STARTERS.find(s => s.kind === kind)
+}
 
 const DAY_NUMBERS = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 }
 

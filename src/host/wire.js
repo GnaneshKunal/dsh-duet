@@ -14,6 +14,9 @@ export const TASK_UPDATE = '[Duet task update]'
 /** First line of the brief a suggested channel starts from; the page shows the agent's answer, not the brief. */
 export const CHANNEL_BRIEF = '[Duet channel brief]'
 
+/** First line of a message one channel's agent sent into another: "[Duet message from #b2b]". */
+export const HANDOFF = '[Duet message from '
+
 // A channel's standing rules ride in front of the person's next message,
 // between these two lines. The agent reads them; the page cuts them out.
 export const RULES_START = '[Duet channel rules]'
@@ -43,30 +46,67 @@ export const clip = (text, max = MAX_LABEL) => {
 }
 
 /** A short human label for one tool call. */
+/** Where a step happened, shown in front of it: "Slack · Search public: axis". */
+const SOURCE_NAMES = {
+  slack: 'Slack', atlassian: 'Jira', gitlab: 'GitLab', github: 'GitHub', gmail: 'Gmail', google_calendar: 'Calendar',
+  google_drive: 'Drive', google_docs: 'Docs', google_sheets: 'Sheets', google_slides: 'Slides',
+  'claude-in-chrome': 'Browser', 'chrome-devtools': 'Browser', 'parallel-search': 'Web', articrafts: 'Articrafts',
+}
+const FILE_TOOLS = { read: 'Read', write: 'Write', edit: 'Edit', glob: 'Find files', grep: 'Search files', ls: 'List' }
+const sentence = words => {
+  const text = words.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase()
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+const labelled = (source, action, subject) => clip(`${source} · ${action}${subject === undefined ? '' : `: ${subject}`}`)
+
 export function toolLabel(name, rawArgs) {
   const args = parseArgs(rawArgs)
   const pick = (...keys) => keys.map(k => args[k]).find(v => typeof v === 'string' && v.length > 0)
+  const subject = () => pick('path', 'file_path', 'file', 'url', 'query', 'pattern', 'title', 'name', 'prompt', 'text')
   switch (name) {
     case 'bash':
     case 'shell':
-      return clip(pick('command', 'cmd') ?? name)
+      return labelled('Terminal', pick('command', 'cmd') ?? 'Run a command')
+    case 'run_code':
+      return labelled('Code', 'Run a script')
     case 'start_task':
-      return `Start task: ${pick('title') ?? ''}`.trim()
+      return labelled('Duet', 'Start task', pick('title'))
     case 'create_channel':
-      return `Create channel: #${pick('name') ?? ''}`
+      return labelled('Duet', 'Create channel', `#${pick('name') ?? ''}`)
+    case 'message_channel':
+      return labelled('Duet', 'Message', `#${String(pick('channel') ?? '').replace(/^#/, '')}`)
     case 'suggest':
-      return `Suggest: ${pick('title') ?? ''}`.trim()
+      return labelled('Duet', 'Suggest', pick('title'))
     case 'track_item':
-      return `Track: ${pick('title') ?? ''}`.trim()
+      return labelled('Duet', 'Track', pick('title'))
     case 'list_tracked':
-      return 'Check what is being tracked'
+      return labelled('Duet', 'Check what is being tracked')
     case 'update_tracked':
-      return args.done === true ? 'Mark a tracked item done' : 'Update a tracked item'
+      return labelled('Duet', args.done === true ? 'Mark a tracked item done' : 'Update a tracked item')
+    case 'notify_user':
+      return labelled('Duet', 'Notify', pick('message'))
+    case 'set_schedule':
+      return labelled('Duet', 'Update the Now bar')
     case 'skill':
-      return `Skill: ${pick('name') ?? ''}`.trim()
+      return labelled('Skill', pick('name') ?? 'Load')
+    case 'web_search':
+    case 'web_fetch':
+      return labelled('Web', name === 'web_search' ? 'Search' : 'Read', subject())
     default: {
-      const subject = pick('path', 'file_path', 'file', 'url', 'query', 'pattern', 'title', 'name', 'prompt')
-      return subject === undefined ? name : `${name}: ${clip(subject, MAX_LABEL - name.length - 2)}`
+      if (FILE_TOOLS[name] !== undefined) {
+        const path = pick('path', 'file_path', 'file')
+        return labelled('Files', FILE_TOOLS[name], path === undefined ? pick('pattern') : baseName(path))
+      }
+      const mcp = /^mcp__(.+?)__(.+)$/.exec(name)
+      if (mcp !== null) {
+        const server = mcp[1].replace(/^claude_ai_/, '')
+        const key = server.toLowerCase().replace(/[\s-]+/g, '_')
+        const source = SOURCE_NAMES[key] ?? SOURCE_NAMES[key.replace(/^google_(?=gmail$)/, '')] ?? SOURCE_NAMES[server.toLowerCase()] ?? sentence(server)
+        // "slack_search_public" under Slack is "Search public".
+        const tool = mcp[2].replace(new RegExp(`^${server.split(/[_-]/).pop()}_`, 'i'), '')
+        return labelled(source, sentence(tool), subject())
+      }
+      return labelled(sentence(name), 'Run', subject())
     }
   }
 }
@@ -140,6 +180,10 @@ function compactEvent(event) {
       if (data?.source?.kind !== 'user') return undefined
       const text = stripRules(textOf(data.content))
       if (text.length === 0 || text.startsWith(TASK_UPDATE) || text.startsWith(CHANNEL_BRIEF)) return undefined
+      if (text.startsWith(HANDOFF)) {
+        const close = text.indexOf(']')
+        return { ...base, id: data.id, rpcId: data.source.rpcId, from: text.slice(HANDOFF.length, close), text: text.slice(close + 1).trim() }
+      }
       return { ...base, id: data.id, rpcId: data.source.rpcId, text }
     }
     case 'assistant/message': {
@@ -152,6 +196,11 @@ function compactEvent(event) {
       return { ...base, turn: data.turn, callId: data.callId, name: data.name, label: toolLabel(data.name, data.arguments) }
     case 'tool/result':
       return { ...base, turn: data.turn, callId: data.message?.toolCallId, failed: data.message?.isError === true }
+    // A tool a `run_code` program called. It has no tool/call of its own and is
+    // logged once done, so it goes out as a finished step.
+    case 'tool/ptc-dispatch':
+      if (typeof data?.name !== 'string') return undefined
+      return { type: 'tool/call', seq, time, turn: data.turn, callId: `ptc:${seq}`, name: data.name, label: toolLabel(data.name, data.arguments), done: true, failed: data.isError === true }
     case 'turn/start':
       return { ...base, turn: data.turn }
     case 'turn/end':

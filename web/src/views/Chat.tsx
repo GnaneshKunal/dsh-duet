@@ -1,6 +1,6 @@
 import { haptic } from '../native'
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, ListChecks, ShieldQuestion, Sparkles, X } from 'lucide-react'
+import { Check, ChevronRight, Hash, ListChecks, ShieldQuestion, Sparkles, X } from 'lucide-react'
 import { FileText } from 'lucide-react'
 import { api, type Approval, type Suggestion, type Task, type ThreadKind } from '../api'
 import { SuggestionCard } from '../components/SuggestionCard'
@@ -249,6 +249,14 @@ function TaskChange({ task, onOpen }: { task: Task; onOpen?: (id: string) => voi
 
 function Row({ item }: { item: Item }) {
   if (item.kind === 'steps') return <Steps steps={item.steps} />
+  if (item.kind === 'user' && item.from !== undefined) {
+    return (
+      <div className="handoff" data-tip={`${item.from} asked this channel for this; the reply below is this channel's answer`}>
+        <span className="handoff-from"><Hash size={12} strokeWidth={2.4} />From {item.from.replace(/^#/, '')}</span>
+        <Prose text={item.text} />
+      </div>
+    )
+  }
   if (item.kind === 'user') {
     const { text, paths } = splitAttachments(item.text)
     return (
@@ -269,29 +277,47 @@ function Row({ item }: { item: Item }) {
   return <div className="bubble assistant"><Prose text={withoutVoiceTags(item.text)} /></div>
 }
 
-function Steps({ steps }: { steps: Step[] }) {
+/** "Slack · Search public: axis" → source "Slack", action "Search public: axis". */
+function splitLabel(label: string) {
+  const at = label.indexOf(' · ')
+  return at === -1 ? { source: undefined, action: label } : { source: label.slice(0, at), action: label.slice(at + 3) }
+}
+
+const SCRIPT = 'Code · Run a script'
+
+function Steps({ steps: all }: { steps: Step[] }) {
   const [open, setOpen] = useState(false)
+  // A script's own calls say what it did; the script step itself then says nothing more.
+  const steps = all.some(s => s.callId.startsWith('ptc:')) ? all.filter(s => s.label !== SCRIPT || s.status === 'running') : all
   const running = steps.some(s => s.status === 'running')
   const failed = steps.filter(s => s.status === 'failed').length
-  // The live step is shown in the "working" row; the group stays collapsed.
-  const summary = running
-    ? `Step ${steps.length}`
-    : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}${failed > 0 ? ` · ${failed} failed` : ''}`
+  // Where the work went, in the order first used: "Slack, Calendar, Files".
+  const sources = [...new Set(steps.map(s => splitLabel(s.label).source).filter((s): s is string => s !== undefined))]
+  const shownSources = sources.slice(0, 3).join(', ') + (sources.length > 3 ? ` +${sources.length - 3}` : '')
+  const count = `${steps.length} ${steps.length === 1 ? 'step' : 'steps'}`
   return (
-    <div className="steps">
-      <button className="steps-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)}>
-        <ChevronRight size={15} className="chevron" />
-        <span>{summary}</span>
+    <div className={`steps${open ? ' open' : ''}`}>
+      <button className="steps-toggle" aria-expanded={open} onClick={() => setOpen(v => !v)} data-tip={open ? 'Hide the steps' : 'What Duet did to get this answer'}>
+        <span className="steps-icon">{running ? <Dots /> : failed > 0 ? <X size={12} strokeWidth={2.6} /> : <Check size={12} strokeWidth={2.6} />}</span>
+        <span className="steps-sources">{running ? `Working · step ${steps.length}` : shownSources.length > 0 ? shownSources : count}</span>
+        {!running && shownSources.length > 0 && <span className="steps-count">{count}{failed > 0 ? ` · ${failed} failed` : ''}</span>}
+        <ChevronRight size={14} className="chevron" />
       </button>
       {open && (
-        <ul>
-          {steps.map(step => (
-            <li key={step.callId} data-status={step.status}>
-              {step.status === 'running' ? <Dots /> : step.status === 'failed' ? <X size={14} /> : <Check size={14} />}
-              <span>{step.label}</span>
-            </li>
-          ))}
-        </ul>
+        <ol className="steps-list">
+          {steps.map(step => {
+            const { source, action } = splitLabel(step.label)
+            return (
+              <li key={step.callId} data-status={step.status}>
+                <span className="step-dot">{step.status === 'running' ? <Dots /> : step.status === 'failed' ? <X size={11} strokeWidth={3} /> : <Check size={11} strokeWidth={3} />}</span>
+                <span className="step-text">
+                  {source !== undefined && <span className="step-source">{source}</span>}
+                  <span className={`step-action${source === 'Terminal' ? ' code' : ''}`}>{action}</span>
+                </span>
+              </li>
+            )
+          })}
+        </ol>
       )}
     </div>
   )

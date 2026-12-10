@@ -445,6 +445,12 @@ function TaskPage({ task, status, channel, approvals, onBack }: {
 const nextFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
 
 /** Schedules the agent set up through dsh's scheduler, for example a morning brief. */
+/** How many routine ideas show before "more ideas". */
+const IDEAS = 3
+const DAY_PLURAL: Record<string, string> = { mon: 'Mondays', tue: 'Tuesdays', wed: 'Wednesdays', thu: 'Thursdays', fri: 'Fridays', sat: 'Saturdays', sun: 'Sundays' }
+const daysLabel = (days: string) => (days === 'weekdays' ? 'Weekdays' : days === 'daily' ? 'Every day'
+  : days.split(/[\s,]+/).filter(Boolean).map(day => DAY_PLURAL[day.slice(0, 3)] ?? day).join(', '))
+
 function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; rev: number; scopeId?: string; channelId?: string }) {
   const [all, setRoutines] = useState<Routine[]>([])
   const [starters, setStarters] = useState<Starter[]>([])
@@ -452,18 +458,19 @@ function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; 
   const [times, setTimes] = useState<Record<string, string>>({})
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState<string>()
+  const [moreIdeas, setMoreIdeas] = useState(false)
 
   useEffect(() => {
     let live = true
     const load = () => {
       api.routines().then(value => { if (live) setRoutines(value.routines) }).catch(() => {})
-      api.starters().then(value => { if (live) setStarters(value.starters) }).catch(() => {})
+      api.starters(channelId).then(value => { if (live) setStarters(value.starters) }).catch(() => {})
     }
     void load()
     // Next-run times move on their own, so refresh while the tab is open.
     const timer = setInterval(load, 30_000)
     return () => { live = false; clearInterval(timer) }
-  }, [rev])
+  }, [rev, channelId])
 
   async function act(routine: Routine, action: 'pause' | 'resume' | 'run' | 'delete') {
     if (action === 'delete' && !window.confirm(`Delete the routine "${routine.title}"?`)) return
@@ -533,16 +540,16 @@ function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; 
       </ul>
       {offered.length > 0 && (
         <>
-          <h2 className={routines.length > 0 ? 'section-title' : undefined}>Routines to add</h2>
+          <h2 className={routines.length > 0 ? 'section-title' : undefined}>Ideas to add</h2>
           <ul className="tasks">
-            {offered.map(starter => (
+            {offered.slice(0, moreIdeas ? undefined : IDEAS).map(starter => (
               <li key={starter.kind} className="routine starter">
                 <span className="task-icon done"><CalendarClock size={22} strokeWidth={1.8} /></span>
                 <span className="task-body">
                   <span className="task-title">{starter.title}</span>
                   <span className="starter-about">{starter.about}</span>
                   <span className="task-sub">
-                    {starter.days === 'weekdays' ? 'Weekdays' : starter.days === 'daily' ? 'Every day' : 'Fridays'} at{' '}
+                    {daysLabel(starter.days)} at{' '}
                     <input
                       className="starter-time"
                       type="time"
@@ -556,6 +563,11 @@ function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; 
               </li>
             ))}
           </ul>
+          {offered.length > IDEAS && (
+            <button className="panel-more" onClick={() => setMoreIdeas(shown => !shown)}>
+              {moreIdeas ? 'Fewer ideas' : `${offered.length - IDEAS} more ideas`}
+            </button>
+          )}
         </>
       )}
       {error !== undefined && <p className="notice" role="alert">{error}</p>}

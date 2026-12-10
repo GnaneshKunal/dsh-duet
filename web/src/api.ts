@@ -30,9 +30,9 @@ export interface Bootstrap {
 }
 
 export type WireEvent =
-  | { type: 'user/message'; seq: number; time: number; id: string; rpcId?: string; text: string }
+  | { type: 'user/message'; seq: number; time: number; id: string; rpcId?: string; text: string; from?: string }
   | { type: 'assistant/message'; seq: number; time: number; turn: number; step: number; text: string }
-  | { type: 'tool/call'; seq: number; time: number; turn: number; callId: string; name: string; label: string }
+  | { type: 'tool/call'; seq: number; time: number; turn: number; callId: string; name: string; label: string; done?: boolean; failed?: boolean }
   | { type: 'tool/result'; seq: number; time: number; turn: number; callId: string; failed: boolean }
   | { type: 'turn/start'; seq: number; time: number; turn: number }
   | { type: 'turn/end'; seq: number; time: number; turn: number; reason: string }
@@ -307,7 +307,7 @@ export const api = {
   decideSuggestion: (id: string, decision: 'accept' | 'dismiss' | 'later') =>
     request<{ ok: true; taskId?: string; itemId?: string; channelId?: string }>('POST', `suggestions/${id}`, { decision, timeZone }),
   routines: () => request<{ routines: Routine[] }>('GET', 'routines'),
-  starters: () => request<{ starters: Starter[] }>('GET', 'routines/starters'),
+  starters: (channelId?: string) => request<{ starters: Starter[] }>('GET', `routines/starters${channelId !== undefined ? `?channel=${encodeURIComponent(channelId)}` : ''}`),
   addStarter: (kind: string, time: string, channelId?: string) => request<{ routines: Routine[] }>('POST', 'routines/starters', { kind, time, channelId, timeZone }),
   routineAction: (id: string, action: 'pause' | 'resume' | 'run' | 'delete') =>
     request<{ routines: Routine[] }>('POST', `routines/${encodeURIComponent(id)}`, { action }),
