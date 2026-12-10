@@ -104,6 +104,8 @@ export interface Suggestion {
   detail: string
   /** The work acts in the person's name (sends, accepts, merges), so accepting takes two taps. */
   acts: boolean
+  /** The person set it aside: it waits in Tasks and no longer shows in the conversation. */
+  later?: boolean
 }
 
 export interface MadeFile {
@@ -267,7 +269,7 @@ export const api = {
   removeItem: (id: string) => request<{ ok: true }>('DELETE', `items/${id}`, {}),
   /** Hand a tracked item to the agent as a task. */
   itemToTask: (id: string) => request<{ task: Task }>('POST', `items/${id}/task`, { timeZone }),
-  decideSuggestion: (id: string, decision: 'accept' | 'dismiss') =>
+  decideSuggestion: (id: string, decision: 'accept' | 'dismiss' | 'later') =>
     request<{ ok: true; taskId?: string; itemId?: string; channelId?: string }>('POST', `suggestions/${id}`, { decision, timeZone }),
   routines: () => request<{ routines: Routine[] }>('GET', 'routines'),
   starters: () => request<{ starters: Starter[] }>('GET', 'routines/starters'),

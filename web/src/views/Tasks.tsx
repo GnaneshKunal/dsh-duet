@@ -138,9 +138,12 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
   const hasOlder = tasks.some(task => task.status === 'done' && !isToday(task.updatedAt))
     || items.some(item => item.status === 'done' && Date.now() - (item.closedAt ?? item.updatedAt) >= DAY)
 
-  const needsYou = suggestions.length + tasksForYou.length + pressing.length
+  // Offers still waiting for an answer, and the ones set aside for later.
+  const offers = suggestions.filter(s => s.later !== true)
+  const aside = suggestions.filter(s => s.later === true)
+  const needsYou = offers.length + tasksForYou.length + pressing.length
   const finished = tasksDone.length + itemsDone.length
-  const nothing = needsYou + plate.length + tasksRunning.length + finished === 0 && !hasOlder
+  const nothing = needsYou + aside.length + plate.length + tasksRunning.length + finished === 0 && !hasOlder
 
   async function act(action: () => Promise<unknown>) {
     setError(undefined)
@@ -259,7 +262,7 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
               {needsYou > 0 && (
                 <section className="section needs-you">
                   <h2>Needs you</h2>
-                  {suggestions.map(suggestion => {
+                  {offers.map(suggestion => {
                     const from = channels.find(c => c.id === suggestion.channelId)
                     return <SuggestionCard key={suggestion.id} suggestion={suggestion} where={from !== undefined && !from.main && scopeId === undefined ? `#${from.name}` : undefined} onChannel={onChannel} />
                   })}
@@ -269,6 +272,16 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
                       {pressing.map(itemRow)}
                     </ul>
                   )}
+                </section>
+              )}
+
+              {aside.length > 0 && (
+                <section className="section set-aside">
+                  <h2>Set aside</h2>
+                  {aside.map(suggestion => {
+                    const from = channels.find(c => c.id === suggestion.channelId)
+                    return <SuggestionCard key={suggestion.id} compact suggestion={suggestion} where={from !== undefined && !from.main && scopeId === undefined ? `#${from.name}` : undefined} onChannel={onChannel} />
+                  })}
                 </section>
               )}
 

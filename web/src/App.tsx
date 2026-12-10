@@ -212,7 +212,7 @@ export function App() {
   const unreadCount = channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).length
   const waitingCount = tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
     + approvals.filter(a => a.taskId === undefined).length
-    + items.filter(isDue).length + suggestions.length
+    + items.filter(isDue).length + suggestions.filter(s => s.later !== true).length
   useEffect(() => { setBadge(unreadCount + waitingCount) }, [unreadCount, waitingCount])
 
   const openChannel = useCallback((id: string) => {
@@ -249,7 +249,7 @@ export function App() {
   const scopedItems = scopeId === undefined ? items : items.filter(i => i.channelId === scopeId)
   // Also what is due: a tracked item counts from the day it is due until it is checked off.
   const attention = scopedTasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length
-    + scopedItems.filter(isDue).length + scopedSuggestions.length
+    + scopedItems.filter(isDue).length + scopedSuggestions.filter(s => s.later !== true).length
   const initial = boot.machine.user.slice(0, 1).toUpperCase()
   const unread = new Set(channels.filter(c => c.id !== watching?.id && c.lastAt > (seen[c.id] ?? 0)).map(c => c.id))
   const go = (id: Tab) => {
@@ -374,7 +374,7 @@ export function App() {
               ? 'This channel is empty. Say what it is for, and what you want handled here.'
               : 'Message it like you would a person. It works on this machine and tells you when something is ready.'}
             approvals={approvals.filter(a => a.channelId === channel?.id && a.taskId === undefined)}
-            suggestions={suggestions.filter(s => s.channelId === channel?.id)}
+            suggestions={suggestions.filter(s => s.channelId === channel?.id && s.later !== true)}
             onChannel={openChannel}
           />
         )}

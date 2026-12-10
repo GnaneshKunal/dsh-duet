@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, CircleCheck, Hash, ListPlus, Sparkles } from 'lucide-react'
+import { CalendarClock, CircleCheck, Hash, ListPlus, Sparkles, X } from 'lucide-react'
 import { api, type Suggestion } from '../api'
 import { haptic } from '../native'
 
@@ -8,18 +8,21 @@ const dueFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'n
 /**
  * Something the agent offers. Nothing happens until the person accepts; an
  * offer that acts in their name takes a second tap, so it is never an accident.
+ * Later sets it aside in Tasks; the cross turns it down for good.
  */
 const HEAD = { do: 'Duet can do this', track: 'Worth tracking?', channel: 'Give this its own channel?', routine: 'Make this a routine?', close: 'Looks finished. Close it?' }
 const ACCEPT = { do: 'Do it', track: 'Track it', channel: 'Create channel', routine: 'Add routine', close: 'Close it' }
 const ICON = { do: Sparkles, track: ListPlus, channel: Hash, routine: CalendarClock, close: CircleCheck }
 
-export function SuggestionCard({ suggestion, where, onChannel }: {
+export function SuggestionCard({ suggestion, where, onChannel, compact = false }: {
   suggestion: Suggestion
   where?: string
+  /** One row instead of a card: in a conversation, and for what was set aside. */
+  compact?: boolean
   /** Called with the new channel once a channel offer is accepted. */
   onChannel?: (id: string) => void
 }) {
-  const [busy, setBusy] = useState<'accept' | 'dismiss'>()
+  const [busy, setBusy] = useState<'accept' | 'dismiss' | 'later'>()
   const [armed, setArmed] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -30,7 +33,7 @@ export function SuggestionCard({ suggestion, where, onChannel }: {
     return () => clearTimeout(timer)
   }, [armed])
 
-  async function decide(decision: 'accept' | 'dismiss') {
+  async function decide(decision: 'accept' | 'dismiss' | 'later') {
     haptic()
     if (decision === 'accept' && suggestion.acts && !armed) return setArmed(true)
     setBusy(decision)
@@ -49,6 +52,50 @@ export function SuggestionCard({ suggestion, where, onChannel }: {
   const tracking = suggestion.kind === 'track'
   const Icon = ICON[suggestion.kind]
   const due = suggestion.due === undefined ? undefined : new Date(suggestion.due.length > 10 ? suggestion.due : `${suggestion.due}T12:00`)
+  const title = suggestion.kind === 'channel' ? `#${suggestion.name}` : suggestion.title
+  const buttons = (
+    <div className="approval-buttons">
+      {suggestion.kind === 'close' ? (
+        <button className="button quiet" disabled={busy !== undefined} onClick={() => void decide('dismiss')}>
+          {busy === 'dismiss' ? 'Dismissing…' : 'Not yet'}
+        </button>
+      ) : (
+        <>
+          <button className="icon-button" disabled={busy !== undefined} title="Dismiss: Duet will not offer this again" aria-label={`Dismiss ${title}`} onClick={() => void decide('dismiss')}>
+            <X size={17} />
+          </button>
+          {suggestion.later !== true && (
+            <button className="button quiet" disabled={busy !== undefined} title="Keep it in Tasks for later" onClick={() => void decide('later')}>
+              {busy === 'later' ? 'Saving…' : 'Later'}
+            </button>
+          )}
+        </>
+      )}
+      <button className={`button${armed ? ' confirm' : ''}`} disabled={busy !== undefined} onClick={() => void decide('accept')}>
+        {busy === 'accept' ? 'Working…' : armed ? 'Confirm' : ACCEPT[suggestion.kind]}
+      </button>
+    </div>
+  )
+
+  if (compact) {
+    // What may be cut off at the end of the line is the reason, not the warning.
+    const line = [doing && suggestion.acts ? 'Acts in your name' : undefined, suggestion.kind === 'routine' ? suggestion.when : undefined, suggestion.why]
+      .filter(part => part !== undefined && part.length > 0).join(' · ')
+    return (
+      <div className="card offer" role="group" aria-label={HEAD[suggestion.kind]}>
+        <span className="offer-icon" title={HEAD[suggestion.kind]}><Icon size={17} strokeWidth={1.9} /></span>
+        <div className="offer-text">
+          <p className="offer-title">{title}{where !== undefined && <span className="suggestion-where"> {where}</span>}</p>
+          {armed
+            ? <p className="offer-why acts">This acts in your name. Tap again to go ahead.</p>
+            : line.length > 0 && <p className="offer-why" title={line}>{line}</p>}
+        </div>
+        {buttons}
+        {error !== undefined && <p className="approval-error" role="alert">{error}</p>}
+      </div>
+    )
+  }
+
   return (
     <div className="card approval suggestion" role="group" aria-label="Suggestion">
       <div className="approval-head">
@@ -56,7 +103,7 @@ export function SuggestionCard({ suggestion, where, onChannel }: {
         <span>{HEAD[suggestion.kind]}</span>
         {where !== undefined && <span className="suggestion-where">{where}</span>}
       </div>
-      <p className="suggestion-title">{suggestion.kind === 'channel' ? `#${suggestion.name}` : suggestion.title}</p>
+      <p className="suggestion-title">{title}</p>
       {suggestion.kind === 'routine' && <p className="approval-reason">{suggestion.when}</p>}
       {suggestion.why.length > 0 && <p className="approval-reason">{suggestion.why}</p>}
       {suggestion.kind === 'channel' && suggestion.detail.length > 0 && <p className="approval-reason">Only for: {suggestion.detail}</p>}
@@ -70,14 +117,7 @@ export function SuggestionCard({ suggestion, where, onChannel }: {
       {doing && suggestion.acts && (
         <p className="suggestion-acts">{armed ? 'This acts in your name. Tap again to go ahead.' : 'Acts in your name, so it asks you to confirm.'}</p>
       )}
-      <div className="approval-buttons">
-        <button className="button quiet" disabled={busy !== undefined} onClick={() => void decide('dismiss')}>
-          {busy === 'dismiss' ? 'Dismissing…' : suggestion.kind === 'close' ? 'Not yet' : 'Not now'}
-        </button>
-        <button className={`button${armed ? ' confirm' : ''}`} disabled={busy !== undefined} onClick={() => void decide('accept')}>
-          {busy === 'accept' ? 'Working…' : armed ? 'Confirm' : ACCEPT[suggestion.kind]}
-        </button>
-      </div>
+      {buttons}
       {error !== undefined && <p className="approval-error" role="alert">{error}</p>}
     </div>
   )

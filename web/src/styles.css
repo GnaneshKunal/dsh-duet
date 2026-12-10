@@ -614,6 +614,10 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
   .approval-reason { font-size: 13px; }
   .approval-error, .suggestion-where, .suggestion-acts { font-size: 12.5px; }
   .suggestion-title { font-size: 14px; }
+  .offer { gap: 6px 10px; padding: 8px 10px 8px 12px; }
+  .offer-why, .offers-fold { font-size: 12.5px; }
+  .offer .approval-buttons .button { padding: 5px 12px; font-size: 12.5px; }
+  .offers-fold { padding: 5px 10px; }
   .button, .approval-buttons .button { padding: 6px 16px; font-size: 13px; }
 
   .page-head { margin-bottom: 12px; }
@@ -698,6 +702,22 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .suggestion-title { font-size: 17px; font-weight: 550; line-height: 1.3; }
 .suggestion-where { margin-left: auto; color: var(--soft); font-size: 14px; font-weight: 400; }
 .suggestion-acts { color: var(--amber); font-size: 14px; }
+.approval-buttons { align-items: center; }
+/* An offer as one row: what it is, why in a line, the answers on the right. */
+.offer { align-self: stretch; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 14px; }
+.offer-icon { display: grid; flex: none; color: var(--soft); }
+.offer-text { flex: 1 1 200px; min-width: 0; display: grid; gap: 1px; }
+.offer-title { font-weight: 550; line-height: 1.3; }
+.offer-title .suggestion-where { margin-left: 4px; }
+.offer-why { color: var(--soft); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.offer-why.acts { color: var(--amber); }
+.offer .approval-buttons { margin-left: auto; gap: 6px; }
+.offer .approval-buttons .button { padding: 7px 14px; font-size: 14px; }
+.offer .approval-error { flex-basis: 100%; }
+.offers-fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: var(--card); box-shadow: var(--lift); font-size: 14px; font-weight: 500; }
+.offers-fold svg:last-child { color: var(--soft); }
+.set-aside { display: grid; gap: 8px; }
+.set-aside h2 { margin-bottom: 0; }
 .button.confirm { background: var(--amber); color: var(--bg); }
 .needs-you { display: grid; gap: 10px; }
 .needs-you h2 { margin-bottom: 0; }

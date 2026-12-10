@@ -5,7 +5,8 @@
  * accept an invite, summarise a thread); accepting starts it as a task.
  * `track` is an offer to keep a deadline in view. Nothing happens until the
  * person accepts, so the card is also the confirmation for work that acts in
- * their name. `channel` offers a dedicated channel for a topic that has
+ * their name. The person can also set a card aside: it leaves the conversation
+ * and waits in Tasks, and the agent is told nothing. `channel` offers a dedicated channel for a topic that has
  * outgrown the main thread, and `routine` a scheduled check.
  */
 
@@ -18,6 +19,8 @@ const KINDS = new Set(['do', 'track', 'channel', 'routine'])
 const ASK_AGAIN_MS = 3 * 24 * 60 * 60 * 1000
 /** How long a dismissed idea stays refused when the agent raises it again. */
 const REMEMBER_MS = 30 * 24 * 60 * 60 * 1000
+/** How long a card set aside for later stays on the list before it lapses. */
+const LATER_MS = 7 * 24 * 60 * 60 * 1000
 /** Unanswered cards per channel; more than this is noise, not help. */
 const MAX_OPEN = 6
 
@@ -27,10 +30,12 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
   const publicSuggestion = s => ({
     id: s.id, kind: s.kind, title: s.title, why: s.why, channelId: s.channelId, createdAt: s.createdAt,
     due: s.due, source: s.source ?? '', detail: s.detail ?? '', acts: s.acts === true, name: s.name, when: s.when, itemId: s.itemId,
+    later: s.status === 'later',
   })
   // A close card for an item that was closed or deleted some other way has nothing left to ask.
+  const waiting = s => s.status === 'open' || (s.status === 'later' && Date.now() - (s.answeredAt ?? 0) < LATER_MS)
   const list = () => store.suggestions
-    .filter(s => s.status === 'open' && (s.kind !== 'close' || store.item(s.itemId)?.status === 'open'))
+    .filter(s => waiting(s) && (s.kind !== 'close' || store.item(s.itemId)?.status === 'open'))
     .map(publicSuggestion)
 
   /** From the agent. Returns the line it reads back. */
@@ -41,6 +46,7 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
     const same = store.suggestions.find(s => s.kind === kind && s.title.toLowerCase() === name.toLowerCase()
       && (s.status === 'open' || Date.now() - (s.answeredAt ?? 0) < REMEMBER_MS))
     if (same?.status === 'open') return `This is already shown to the person as a card ("${same.title}"). Do not suggest it again.`
+    if (same?.status === 'later') return `The person set "${same.title}" aside for later; it is still on their list. Do not suggest it again and do not do it.`
     if (same?.status === 'dismissed') return `The person dismissed "${same.title}" earlier. Do not suggest it again and do not do it.`
     if (same?.status === 'accepted') return `The person already accepted "${same.title}"; it was started. Do not suggest it again.`
     if (store.suggestions.filter(s => s.status === 'open' && s.channelId === channelId).length >= MAX_OPEN) {
@@ -95,10 +101,23 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
     return true
   }
 
-  /** From the page. Accepting is the person's go-ahead for exactly what the card said. */
-  async function decide(id, accept, { clientTimeZone } = {}) {
+  /**
+   * From the page: 'accept', 'dismiss' or 'later'. Accepting is the person's
+   * go-ahead for exactly what the card said. Later keeps the card in Tasks and
+   * says nothing to the agent; it can still be accepted or dismissed from there.
+   */
+  async function decide(id, decision, { clientTimeZone } = {}) {
     const suggestion = store.suggestion(id)
-    if (suggestion === undefined || suggestion.status !== 'open') return undefined
+    if (suggestion === undefined || !waiting(suggestion)) return undefined
+    if (decision === 'later') {
+      if (suggestion.kind === 'close' || suggestion.status === 'later') return undefined
+      suggestion.status = 'later'
+      suggestion.answeredAt = Date.now()
+      await store.save()
+      onChange()
+      return { ok: true }
+    }
+    const accept = decision === 'accept'
     // Answered first, so a second tap cannot start the work twice.
     suggestion.status = accept ? 'accepted' : 'dismissed'
     suggestion.answeredAt = Date.now()

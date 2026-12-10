@@ -1,6 +1,6 @@
 import { haptic } from '../native'
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, ShieldQuestion, X } from 'lucide-react'
+import { Check, ChevronRight, ShieldQuestion, Sparkles, X } from 'lucide-react'
 import { FileText } from 'lucide-react'
 import { api, type Approval, type Suggestion, type ThreadKind } from '../api'
 import { SuggestionCard } from '../components/SuggestionCard'
@@ -34,15 +34,17 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
   const voice = id !== undefined && voiceMode.active?.kind === kind && voiceMode.active.id === id
   const scroller = useRef<HTMLDivElement>(null)
   const pinned = useRef(true)
+  /** More than two offers fold into one line until asked for. */
+  const [offersOpen, setOffersOpen] = useState(false)
 
   // Stay at the bottom while new content arrives, unless the reader scrolled up.
   useLayoutEffect(() => {
     const element = scroller.current
     // While talking nobody is scrolling by hand, so the newest words always stay in view.
     if (element !== null && (pinned.current || voice)) element.scrollTop = element.scrollHeight
-  }, [thread.items, thread.streaming, thread.running, approvals.length, suggestions.length, voice])
+  }, [thread.items, thread.streaming, thread.running, approvals.length, suggestions.length, offersOpen, voice])
 
-  useEffect(() => { pinned.current = true }, [kind, id])
+  useEffect(() => { pinned.current = true; setOffersOpen(false) }, [kind, id])
 
   const lastSteps = thread.items[thread.items.length - 1]
   const activeStep = lastSteps?.kind === 'steps' ? lastSteps.steps.find(s => s.status === 'running') : undefined
@@ -87,7 +89,14 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
           {approvals.map(approval => <ApprovalCard key={approval.id} approval={approval} />)}
 
           {/* Offers wait until the reply that explains them has landed. */}
-          {!thread.running && suggestions.map(suggestion => <SuggestionCard key={suggestion.id} suggestion={suggestion} onChannel={onChannel} />)}
+          {!thread.running && suggestions.length > 2 && !offersOpen && (
+            <button className="offers-fold" onClick={() => setOffersOpen(true)}>
+              <Sparkles size={16} strokeWidth={1.9} />
+              <span>{suggestions.length} offers from Duet</span>
+              <ChevronRight size={15} />
+            </button>
+          )}
+          {!thread.running && (suggestions.length <= 2 || offersOpen) && suggestions.map(suggestion => <SuggestionCard key={suggestion.id} compact suggestion={suggestion} onChannel={onChannel} />)}
 
           {thread.running && thread.streaming.length === 0 && approvals.length === 0 && (
             <div className="working" role="status">

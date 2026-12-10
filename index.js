@@ -786,8 +786,8 @@ export async function apply(ctx, config = {}) {
     // The person's answer to a card. Accepting a "do" card starts its task.
     'POST suggestions/:id': async (req, res, [id]) => {
       const body = await readJson(req)
-      if (body.decision !== 'accept' && body.decision !== 'dismiss') return sendJson(res, 400, { error: 'decision must be accept or dismiss' })
-      const result = await suggestions.decide(id, body.decision === 'accept', { clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined })
+      if (!['accept', 'dismiss', 'later'].includes(body.decision)) return sendJson(res, 400, { error: 'decision must be accept, dismiss or later' })
+      const result = await suggestions.decide(id, body.decision, { clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined })
       if (result === undefined) return sendJson(res, 404, { error: 'this suggestion is no longer waiting' })
       sendJson(res, 200, result)
     },

@@ -144,7 +144,8 @@ export class Store {
   async addSuggestion(fields) {
     const suggestion = { id: randomUUID(), status: 'open', createdAt: Date.now(), ...fields }
     this.state.suggestions.push(suggestion)
-    const answered = this.state.suggestions.filter(s => s.status !== 'open')
+    // Set-aside cards are still waiting on the person, so they are not thinned out.
+    const answered = this.state.suggestions.filter(s => s.status !== 'open' && s.status !== 'later')
     if (answered.length > 80) {
       const drop = new Set(answered.slice(0, answered.length - 80).map(s => s.id))
       this.state.suggestions = this.state.suggestions.filter(s => !drop.has(s.id))
