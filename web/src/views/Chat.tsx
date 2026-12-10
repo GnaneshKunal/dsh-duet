@@ -82,7 +82,8 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
   // "N new messages" sits above the first reply that was unread on opening,
   // until the person answers here: by then they have read it.
   const firstNew = thread.items.findIndex(item => item.kind === 'assistant' && item.time > newSince)
-  const answered = thread.items.some(item => item.kind === 'user' && item.time > newSince && !item.pending)
+  // Only a message after the first new reply is an answer to it; the question that prompted it is not.
+  const answered = firstNew !== -1 && thread.items.slice(firstNew + 1).some(item => item.kind === 'user')
   const newCount = firstNew === -1 || answered ? 0 : thread.items.filter(item => item.kind === 'assistant' && item.time > newSince).length
 
   let previousDay: string | undefined
