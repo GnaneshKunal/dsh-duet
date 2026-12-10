@@ -107,9 +107,10 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, s
 
   ctx.effect(() => registry.register(defineTool({
     name: CHANNEL_TOOL,
-    description: 'Create a new channel in the person\'s Duet app: a separate conversation for one topic, sharing the same memory and files. Use it ONLY when the person asks for a channel. It appears in their channel list at once. Give first_message to start the conversation there, written as a complete request because the new channel cannot see this one.',
+    description: 'Create a new channel in the person\'s Duet app: a separate conversation for one topic, sharing the same memory and files. Use it ONLY when the person asks for a channel. It appears in their channel list at once. Put everything the channel must always follow (its sources, where to look first, ids, its do\'s and don\'ts) in rules: the person sees and edits them in the channel\'s settings, and the channel reads them on every turn. Give first_message to start the conversation there, written as a complete request because the new channel cannot see this one.',
     parameters: {
       name: { type: 'string', required: true, description: 'Short lowercase name without #, for example "payments" or "trip-planning".' },
+      rules: { type: 'string', description: 'Standing rules for the channel, at most 4000 characters: what it is for, which sources to check and in what order, exact ids (Slack channels, repos, Jira keys, pages), and what needs a yes first. Write them whenever you know any of this; do not put them only in first_message.' },
       first_message: { type: 'string', description: 'Optional. A self-contained message to start the new channel with.' },
     },
     output: {
@@ -122,9 +123,10 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, s
         throw new Error(`${CHANNEL_TOOL} is only available in a Duet channel`)
       }
       const first = typeof args.first_message === 'string' ? args.first_message.trim() : ''
-      const result = await createChannel({ name: String(args.name), firstMessage: first.length > 0 ? first : undefined })
-      if (result.existing) return `A channel named #${result.channel.name} already exists; nothing was created.`
-      return `Created channel #${result.channel.name}.${first.length > 0 ? ' It has started on the first message.' : ''} Tell the person it is in their channel list.`
+      const rules = typeof args.rules === 'string' ? args.rules.trim() : ''
+      const result = await createChannel({ name: String(args.name), rules, firstMessage: first.length > 0 ? first : undefined })
+      if (result.existing) return `A channel named #${result.channel.name} already exists; nothing was created and its rules were not changed.`
+      return `Created channel #${result.channel.name}${rules.length > 0 ? ' with its standing rules' : ' without standing rules'}.${first.length > 0 ? ' It has started on the first message.' : ''} Tell the person it is in their channel list${rules.length > 0 ? ' and that the rules are in its settings' : ''}.`
     },
   })), 'duet: create_channel tool')
 

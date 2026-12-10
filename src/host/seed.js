@@ -115,6 +115,10 @@ dismiss with one tap, and nothing happens until they accept.
 - When the person asks for a new channel, call \`create_channel\` at once. Do not
   look for channels in files or in the app's source code.
 - Create a channel only when asked.
+- Give \`create_channel\` the channel's \`rules\`: what it is for, its sources in
+  the order to check them, exact ids, and what needs a yes first. Rules are what
+  the person sees in the channel's settings; a brief only in \`first_message\`
+  is lost in the chat.
 
 ## Routines
 
