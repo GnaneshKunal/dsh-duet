@@ -1,8 +1,8 @@
 import { haptic } from '../native'
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, ShieldQuestion, Sparkles, X } from 'lucide-react'
+import { Check, ChevronRight, ListChecks, ShieldQuestion, Sparkles, X } from 'lucide-react'
 import { FileText } from 'lucide-react'
-import { api, type Approval, type Suggestion, type ThreadKind } from '../api'
+import { api, type Approval, type Suggestion, type Task, type ThreadKind } from '../api'
 import { SuggestionCard } from '../components/SuggestionCard'
 import { isImage, shortName, splitAttachments } from '../attachments'
 import { Composer } from '../components/Composer'
@@ -25,9 +25,12 @@ interface Props {
   suggestions?: Suggestion[]
   /** Open a channel that an accepted suggestion just created. */
   onChannel?: (id: string) => void
+  /** This conversation's tasks; the ones that changed something show as one row each. */
+  tasks?: Task[]
+  onOpenTask?: (id: string) => void
 }
 
-export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, suggestions = [], onChannel }: Props) {
+export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, suggestions = [], onChannel, tasks = [], onOpenTask }: Props) {
   const { thread, send, stop } = useThread(kind, id)
   const voiceMode = useContext(VoiceMode)
   /** Voice mode is running in this very conversation. */
@@ -49,6 +52,18 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
   const lastSteps = thread.items[thread.items.length - 1]
   const activeStep = lastSteps?.kind === 'steps' ? lastSteps.steps.find(s => s.status === 'running') : undefined
   const empty = thread.items.length === 0 && thread.status !== 'connecting'
+
+  // One row per task that changed something, at the time of its latest change,
+  // so it moves down the conversation as the task keeps working.
+  const changed = tasks
+    .filter(t => t.changes.length > 0 && t.changedAt !== undefined)
+    .sort((a, b) => (a.changedAt ?? 0) - (b.changedAt ?? 0))
+  let nextChange = 0
+  const changesUntil = (time: number) => {
+    const due: Task[] = []
+    while (nextChange < changed.length && (changed[nextChange].changedAt ?? 0) <= time) due.push(changed[nextChange++])
+    return due.map(task => <TaskChange key={`change-${task.id}`} task={task} onOpen={onOpenTask} />)
+  }
 
   let previousDay: string | undefined
 
@@ -76,11 +91,13 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
             previousDay = day
             return (
               <Fragment key={item.key}>
+                {'time' in item && changesUntil(item.time)}
                 {showDay && <div className="day">{dayFormat.format('time' in item ? item.time : 0)}</div>}
                 <Row item={item} />
               </Fragment>
             )
           })}
+          {changesUntil(Infinity)}
 
           {thread.streaming.length > 0 && (
             <div className="bubble assistant streaming"><Prose text={withoutVoiceTags(thread.streaming)} /></div>
@@ -157,6 +174,29 @@ function ApprovalCard({ approval }: { approval: Approval }) {
       </div>
       {error !== undefined && <p className="approval-error" role="alert">{error}</p>}
     </div>
+  )
+}
+
+const ago = (time: number) => {
+  const minutes = Math.round((Date.now() - time) / 60000)
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes}m ago`
+  const hours = Math.round(minutes / 60)
+  return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`
+}
+
+/** A task from this conversation changed something elsewhere: what, and a way in. */
+function TaskChange({ task, onOpen }: { task: Task; onOpen?: (id: string) => void }) {
+  const shown = [...task.changes].reverse()
+  const what = shown.slice(0, 2).join(' · ') + (shown.length > 2 ? ` · +${shown.length - 2}` : '')
+  return (
+    <button className="task-change" onClick={() => onOpen?.(task.id)} disabled={onOpen === undefined} title={shown.join('\n')}>
+      <ListChecks size={15} strokeWidth={1.9} />
+      <span className="task-change-title">{task.title}</span>
+      <span className="task-change-what">{what}</span>
+      <span className="task-change-time">{ago(task.changedAt ?? task.updatedAt)}</span>
+      <ChevronRight size={14} />
+    </button>
   )
 }
 

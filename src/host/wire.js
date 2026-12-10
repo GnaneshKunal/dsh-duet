@@ -71,6 +71,60 @@ export function toolLabel(name, rawArgs) {
   }
 }
 
+const baseName = path => String(path).split('/').filter(Boolean).pop() ?? String(path)
+
+/** MCP tool verbs that change something; anything else (read, search, list, get) does not. */
+const WRITE_VERB = /(^|_)(send|post|reply|forward|create|update|edit|delete|remove|trash|transition|comment|merge|approve|respond|schedule|share|upload|publish|move|add|set|label|close|assign|accept|decline|write|execute(Write|Destructive))($|_|[A-Z])/i
+const SERVICE = { slack: 'Slack', atlassian: 'Jira/Confluence', gitlab: 'GitLab', github: 'GitHub' }
+
+/**
+ * What a tool call changed outside the conversation, in a few words, or
+ * undefined when it only read or looked. Used to tell a channel what its
+ * tasks did, so it is deliberately conservative: a miss is quieter than a
+ * false alarm.
+ */
+export function changeOf(name, rawArgs) {
+  const args = parseArgs(rawArgs)
+  const pick = (...keys) => keys.map(k => args[k]).find(v => typeof v === 'string' && v.length > 0)
+  if (name === 'write' || name === 'edit') {
+    const path = pick('path', 'file_path', 'file')
+    return path === undefined ? undefined : `edited ${baseName(path)}`
+  }
+  if (name === 'bash' || name === 'shell') {
+    const command = pick('command', 'cmd') ?? ''
+    if (/\b(glab\s+mr\s+create|gh\s+pr\s+create)\b/.test(command)) return 'opened a merge request'
+    if (/\b(glab\s+mr\s+merge|gh\s+pr\s+merge)\b/.test(command)) return 'merged a merge request'
+    if (/\bgit\s+push\b/.test(command)) return 'pushed code'
+    if (/\bgit\s+commit\b/.test(command)) return 'committed code'
+    return undefined
+  }
+  const mcp = /^mcp__(.+?)__(.+)$/.exec(name)
+  if (mcp === null) return undefined
+  const [, server, tool] = mcp
+  // Driving a browser clicks and types all the time; that is not a change to report.
+  if (/chrome|safari|browser|playwright|computer/i.test(server) || !WRITE_VERB.test(tool)) return undefined
+  const issue = pick('issueIdOrKey', 'issueKey', 'key')
+  switch (tool) {
+    case 'slack_send_message': return 'posted in Slack'
+    case 'slack_schedule_message': return 'scheduled a Slack message'
+    case 'createJiraIssue': return 'created a Jira ticket'
+    case 'transitionJiraIssue': return `moved ${issue ?? 'a Jira ticket'}`
+    case 'editJiraIssue': return `edited ${issue ?? 'a Jira ticket'}`
+    case 'addOrEditJiraIssueComment': return `commented on ${issue ?? 'a Jira ticket'}`
+    case 'createConfluenceContent': return 'created a Confluence page'
+    case 'updateConfluenceContent': return 'updated a Confluence page'
+    case 'send_message': case 'reply': case 'forward': return 'sent an email'
+    case 'create_draft': case 'update_draft': return 'drafted an email'
+    case 'respond_to_event': return 'answered an invite'
+    case 'create_event': case 'update_event': return 'changed the calendar'
+  }
+  const service = SERVICE[server] ?? server.replace(/^claude_ai_/, '').replace(/_/g, ' ')
+  if (/^execute(Write|Destructive)$/.test(tool)) return `changed ${service}${typeof args.name === 'string' ? ` (${args.name})` : ''}`
+  // "slack_add_reaction" in server "slack" reads as "add reaction in Slack".
+  const words = tool.replace(new RegExp(`^${server}_`, 'i'), '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()
+  return `${words} in ${service}`
+}
+
 export const textOf = content => (Array.isArray(content) ? content : [])
   .filter(part => part?.type === 'text' && typeof part.text === 'string')
   .map(part => part.text)

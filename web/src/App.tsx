@@ -376,6 +376,8 @@ export function App() {
             approvals={approvals.filter(a => a.channelId === channel?.id && a.taskId === undefined)}
             suggestions={suggestions.filter(s => s.channelId === channel?.id && s.later !== true)}
             onChannel={openChannel}
+            tasks={tasks.filter(t => t.channelId === channel?.id)}
+            onOpenTask={id => { setTaskId(id); go('tasks') }}
           />
         )}
         {linked === undefined && tab === 'tasks' && (

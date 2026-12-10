@@ -58,6 +58,10 @@ export interface Task {
   note: string
   createdAt: number
   updatedAt: number
+  /** What it changed outside itself, newest last: "posted in Slack", "edited brief.md". */
+  changes: string[]
+  /** When the latest of those happened. */
+  changedAt?: number
 }
 
 /** Something the person keeps in view until it is done. No agent runs for it. */

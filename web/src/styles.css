@@ -716,6 +716,13 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .offer .approval-error { flex-basis: 100%; }
 .offers-fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 999px; background: var(--card); box-shadow: var(--lift); font-size: 14px; font-weight: 500; }
 .offers-fold svg:last-child { color: var(--soft); }
+/* A task changed something elsewhere: one quiet line, not a message. */
+.task-change { align-self: stretch; display: flex; align-items: center; gap: 7px; min-width: 0; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); color: var(--soft); font-size: 13px; text-align: left; }
+.task-change > svg:first-child { flex: none; color: var(--amber); }
+.task-change-title { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 550; }
+.task-change-what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-change-time { flex: none; font-size: 12px; }
+.task-change > svg:last-child { flex: none; }
 .set-aside { display: grid; gap: 8px; }
 .set-aside h2 { margin-bottom: 0; }
 .button.confirm { background: var(--amber); color: var(--bg); }

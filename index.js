@@ -31,7 +31,7 @@ import { registerTaskTool } from './src/host/tasktool.js'
 import { createTracker } from './src/host/track.js'
 import { createSuggestions } from './src/host/suggest.js'
 import { STARTERS, isQuietReply, timing } from './src/host/routines.js'
-import { RULES_END, RULES_START, TASK_UPDATE, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
+import { RULES_END, RULES_START, TASK_UPDATE, changeOf, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
 export const inject = ['webServer', 'typertGateway', 'connection', 'tools', 'agents']
@@ -159,6 +159,7 @@ export async function apply(ctx, config = {}) {
 
   const publicTask = t => ({
     id: t.id, title: t.title, channelId: t.channelId, status: t.status, note: t.note, createdAt: t.createdAt, updatedAt: t.updatedAt,
+    changes: t.changes ?? [], changedAt: t.changedAt,
   })
   const taskList = () => store.tasks.map(publicTask)
   const patchTask = (id, patch) => {
@@ -287,8 +288,20 @@ export async function apply(ctx, config = {}) {
     switch (event?.type) {
       case 'turn/start':
         return patchTask(task.id, { status: 'working' })
-      case 'tool/call':
+      case 'tool/call': {
+        const change = changeOf(event.data.name, event.data.arguments)
+        if (change !== undefined) pendingChanges.set(event.data.callId, change)
         return patchTask(task.id, { note: toolLabel(event.data.name, event.data.arguments) })
+      }
+      case 'tool/result': {
+        const callId = event.data?.message?.toolCallId
+        const change = pendingChanges.get(callId)
+        if (change === undefined) return
+        pendingChanges.delete(callId)
+        // Only what went through: a failed post changed nothing.
+        if (event.data.message.isError !== true) recordChange(task, change)
+        return
+      }
       case 'assistant/message': {
         const text = textOf(event.data?.message?.content)
         if (text.length === 0) return
@@ -303,12 +316,33 @@ export async function apply(ctx, config = {}) {
         if (task.reported === true && event.data?.reason?.kind === 'completed') {
           notify({ title: task.title, body: task.note, tag: `task:${task.id}`, target: { kind: 'task', id: task.id } })
         }
+        // Later work in the task thread: the channel hears what it changed, quietly.
+        if (task.reported === true) tellUnsaid(task)
         if (event.data?.reason?.kind === 'completed') void reportBack(task)
     }
   })
 
   /** Latest reply text per running task, kept only until it is reported. */
   const lastReply = new Map()
+  /** What a tool call in flight would change, by call id, until its result says it went through. */
+  const pendingChanges = new Map()
+
+  /**
+   * Note something a task changed outside itself (a post, an MR, a file).
+   * `changes` is what the channel's chip shows; `unsaid` is what the
+   * channel's agent has not been told yet.
+   */
+  function recordChange(task, change) {
+    const add = (list = []) => [...list.filter(c => c !== change), change].slice(-6)
+    patchTask(task.id, { changes: add(task.changes), changedAt: Date.now(), unsaid: add(task.unsaid) })
+  }
+
+  /** Pass on what a follow-up turn changed; it rides in front of the person's next message in the channel. */
+  function tellUnsaid(task) {
+    if (!(task.unsaid?.length > 0) || task.channelId === undefined) return
+    tellChannel(task.channelId, `In the task "${task.title}", the person carried on the work and it ${task.unsaid.join(', ')}. Treat that as done; do not repeat it.`)
+    patchTask(task.id, { unsaid: [] })
+  }
 
   /**
    * Tell the channel a task finished, once per task. The note is hidden from
@@ -321,9 +355,12 @@ export async function apply(ctx, config = {}) {
     lastReply.delete(task.id)
     store.patchTask(task.id, { reported: true })
     if (channel === undefined) return
+    const changed = task.unsaid ?? []
+    if (changed.length > 0) store.patchTask(task.id, { unsaid: [] })
     const note = [
       TASK_UPDATE,
       `The task "${task.title}" has finished and is waiting for review in the Tasks tab.`,
+      changed.length === 0 ? '' : `Outside the task, it ${changed.join(', ')}.`,
       result === undefined ? '' : `Its final message was:\n\n${result.slice(0, 3000)}`,
       'Tell the person in one or two short lines what is ready and where. Do not repeat the whole result and do not start more work.',
     ].filter(Boolean).join('\n\n')
