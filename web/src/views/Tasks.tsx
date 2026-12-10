@@ -31,8 +31,8 @@ type Shown = 'working' | 'needs' | 'review' | 'done'
 const LABEL: Record<Shown, string> = {
   working: 'Working',
   needs: 'Needs you',
-  review: 'Ready for review',
-  done: 'Done',
+  review: 'Ready for you to check',
+  done: 'Task · done',
 }
 
 function ago(time: number) {
@@ -91,7 +91,8 @@ function StatusIcon({ status }: { status: Shown }) {
   if (status === 'working') return <span className="task-icon working"><Dots /></span>
   if (status === 'needs') return <span className="task-icon needs"><ShieldQuestion size={22} strokeWidth={1.9} /></span>
   if (status === 'review') return <span className="task-icon review"><CircleDot size={22} strokeWidth={2.2} /></span>
-  return <span className="task-icon done"><Check size={22} strokeWidth={2.2} /></span>
+  // Finished looks the same for a task as for a ticked-off to-do: a filled green tick.
+  return <span className="task-icon done"><span className="done-tick"><Check size={14} strokeWidth={3} /></span></span>
 }
 
 export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId, rev, channelId, openId, onOpen, onChannel }: Props) {
@@ -174,7 +175,7 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
     const status = shown(task)
     const channel = channels.find(c => c.id === task.channelId)
     return (
-      <li key={task.id}>
+      <li key={task.id} className={`task-row${status === 'done' ? ' is-done' : ''}`}>
         <button className="task" onClick={() => onOpen(task.id)}>
           <StatusIcon status={status} />
           <span className="task-body">
@@ -187,6 +188,24 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
           </span>
           <span className="task-time">{ago(task.updatedAt)}</span>
         </button>
+        {status === 'review' && (
+          <button
+            className="mini task-done"
+            data-tip="Looked at what it made? Mark the task done and it moves to Finished"
+            onClick={() => void act(() => api.setTaskStatus(task.id, 'done'))}
+          >
+            <Check size={14} strokeWidth={2.6} /> Done
+          </button>
+        )}
+        {status === 'done' && (
+          <button
+            className="mini quiet task-done"
+            data-tip="Not finished after all? Put it back under Needs you"
+            onClick={() => void act(() => api.setTaskStatus(task.id, 'review'))}
+          >
+            <RotateCcw size={13} /> Reopen
+          </button>
+        )}
       </li>
     )
   }
@@ -214,7 +233,7 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
             {item.critical && !done && <b className="item-critical">Critical · </b>}
             {when !== undefined && <b data-due={when.tone}>{when.text}</b>}
             {when === undefined && !done && 'No date'}
-            {done && (item.closedBy === 'duet' ? 'Closed by Duet' : 'Done')}
+            {done && (item.closedBy === 'duet' ? 'To do · closed by Duet' : 'To do · done')}
             {done && item.closedBy === 'duet' && item.closeNote !== undefined && item.closeNote.length > 0 && <> · {item.closeNote}</>}
             {from.length > 0 && <> · {item.link !== undefined ? <a href={item.link} target="_blank" rel="noreferrer">{from}</a> : from}</>}
             {channel !== undefined && !channel.main && scopeId === undefined && <> · #{channel.name}</>}

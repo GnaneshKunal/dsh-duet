@@ -848,3 +848,13 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .stamp { margin-top: -10px; padding: 0 6px; color: var(--soft); font-size: 11.5px; font-variant-numeric: tabular-nums; opacity: 0.8; }
 .stamp.user { align-self: flex-end; }
 .stamp.assistant { align-self: flex-start; }
+/* A task row: the row opens the task, and its one action sits beside it. */
+.task-row { display: flex; align-items: center; gap: 4px; }
+.task-row > .task { flex: 1; min-width: 0; }
+.task-done { flex: none; margin-right: 6px; }
+.mini.task-done:not(.quiet) { background: var(--green); color: var(--card); }
+.task-row.is-done .task-title { color: var(--soft); }
+.item.is-done .task-title { text-decoration: none; }
+.done-tick { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--green); color: var(--card); }
+.task-icon.done { color: var(--card); }
+@media (min-width: 900px) { .done-tick { width: 18px; height: 18px; } .done-tick svg { width: 11px; height: 11px; } }
