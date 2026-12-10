@@ -53,7 +53,8 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
     const jump = `${kind}:${id}:${newSince}`
     if (divider.current !== null && jumped.current !== jump && !voice) {
       jumped.current = jump
-      element.scrollTop = Math.max(0, divider.current.offsetTop - 12)
+      // Measured against the scroller itself: offsetTop counts from the thread, not from it.
+      element.scrollTop += divider.current.getBoundingClientRect().top - element.getBoundingClientRect().top - 12
       pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80
       return
     }
