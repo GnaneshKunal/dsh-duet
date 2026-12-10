@@ -628,7 +628,9 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
   .item-check { width: 18px; height: 18px; margin: 2px; border-width: 1.5px; }
   .routine { gap: 10px; padding: 7px 8px; }
   .section h2, .section-title, .block h2 { font-size: 16px; }
-  .routines, .section-title, .block { margin-top: 22px; }
+  .section-title, .block, .section + .section { margin-top: 22px; }
+  .plate-group h3 { font-size: 11.5px; }
+  .fold { font-size: 13px; }
   .made { gap: 8px; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
   .made-card { gap: 8px; padding: 12px; border-radius: 14px; }
   .made-kind { width: 34px; height: 34px; border-radius: 9px; }
