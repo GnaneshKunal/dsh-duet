@@ -14,6 +14,8 @@ import { describeTiming, timing } from './routines.js'
 import { CHANNEL_BRIEF } from './wire.js'
 
 const KINDS = new Set(['do', 'track', 'channel', 'routine'])
+/** After the person says an item is not finished, how long before asking about it again. */
+const ASK_AGAIN_MS = 3 * 24 * 60 * 60 * 1000
 /** How long a dismissed idea stays refused when the agent raises it again. */
 const REMEMBER_MS = 30 * 24 * 60 * 60 * 1000
 /** Unanswered cards per channel; more than this is noise, not help. */
@@ -24,12 +26,15 @@ const tidy = (value, max) => String(value ?? '').replace(/\s+/g, ' ').trim().sli
 export function createSuggestions({ store, tracker, startTask, createChannel, addRoutine, timeZone, tellChannel, onChange }) {
   const publicSuggestion = s => ({
     id: s.id, kind: s.kind, title: s.title, why: s.why, channelId: s.channelId, createdAt: s.createdAt,
-    due: s.due, source: s.source ?? '', detail: s.detail ?? '', acts: s.acts === true, name: s.name, when: s.when,
+    due: s.due, source: s.source ?? '', detail: s.detail ?? '', acts: s.acts === true, name: s.name, when: s.when, itemId: s.itemId,
   })
-  const list = () => store.suggestions.filter(s => s.status === 'open').map(publicSuggestion)
+  // A close card for an item that was closed or deleted some other way has nothing left to ask.
+  const list = () => store.suggestions
+    .filter(s => s.status === 'open' && (s.kind !== 'close' || store.item(s.itemId)?.status === 'open'))
+    .map(publicSuggestion)
 
   /** From the agent. Returns the line it reads back. */
-  async function offer({ kind, title, why, instructions, acts, due, source, note, name: channelName, focus, time, days, channelId }) {
+  async function offer({ kind, title, why, instructions, acts, due, source, note, link, critical, name: channelName, focus, time, days, channelId }) {
     if (!KINDS.has(kind)) throw new TrackError('kind must be "do", "track", "channel" or "routine"')
     const name = tidy(title, 120)
     if (name.length === 0) throw new TrackError('title is required')
@@ -69,10 +74,25 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
       fields.due = parseDue(due)
       fields.source = tidy(source, 80)
       fields.detail = tidy(note, 300)
+      fields.link = typeof link === 'string' && /^https?:\/\/\S+$/i.test(link.trim()) ? link.trim().slice(0, 600) : undefined
+      fields.critical = critical === true
     }
     await store.addSuggestion(fields)
     onChange()
     return `Shown to the person as a card they can accept or dismiss: "${name}". The card appears below your reply, so call it "the card below" and mention it in one short line. Do not carry it out yourself and do not ask about it again; ${kind === 'do' ? 'it starts as a task when they accept.' : kind === 'track' ? 'it is tracked when they accept.' : kind === 'channel' ? 'the channel is created when they accept. Keep answering here until then.' : 'the routine is scheduled when they accept.'}`
+  }
+
+  /**
+   * A critical item looks finished but the evidence is not plain: the person
+   * decides. Returns false when they were asked recently or are being asked now.
+   */
+  async function askClose({ item, evidence, channelId }) {
+    const same = store.suggestions.find(s => s.kind === 'close' && s.itemId === item.id
+      && (s.status === 'open' || (s.status === 'dismissed' && Date.now() - (s.answeredAt ?? 0) < ASK_AGAIN_MS)))
+    if (same !== undefined) return false
+    await store.addSuggestion({ kind: 'close', title: item.title, why: tidy(evidence, 240), itemId: item.id, channelId })
+    onChange()
+    return true
   }
 
   /** From the page. Accepting is the person's go-ahead for exactly what the card said. */
@@ -84,12 +104,17 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
     suggestion.answeredAt = Date.now()
     await store.save()
     onChange()
+    if (suggestion.kind === 'close') {
+      if (accept) await tracker.update(suggestion.itemId, { done: true, by: 'you', evidence: suggestion.why })
+      else tellChannel(suggestion.channelId, `The person says "${suggestion.title}" is not finished. Leave it open and do not ask about closing it again for now.`)
+      return { ok: true }
+    }
     if (!accept) {
       tellChannel(suggestion.channelId, `The person dismissed your suggestion "${suggestion.title}". Do not raise it again and do not do it.`)
       return { ok: true }
     }
     if (suggestion.kind === 'track') {
-      const { item } = await tracker.add({ title: suggestion.title, due: suggestion.due, source: suggestion.source, note: suggestion.detail, channelId: suggestion.channelId })
+      const { item } = await tracker.add({ title: suggestion.title, due: suggestion.due, source: suggestion.source, note: suggestion.detail, link: suggestion.link, critical: suggestion.critical, channelId: suggestion.channelId })
       tellChannel(suggestion.channelId, `The person accepted your suggestion to track "${suggestion.title}"; it is on their list now.`)
       return { ok: true, itemId: item.id }
     }
@@ -118,5 +143,5 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
     return { ok: true, taskId: task.id }
   }
 
-  return { list, offer, decide }
+  return { list, offer, askClose, decide }
 }

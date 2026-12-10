@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, Hash, ListPlus, Sparkles } from 'lucide-react'
+import { CalendarClock, CircleCheck, Hash, ListPlus, Sparkles } from 'lucide-react'
 import { api, type Suggestion } from '../api'
 import { haptic } from '../native'
 
@@ -9,9 +9,9 @@ const dueFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'n
  * Something the agent offers. Nothing happens until the person accepts; an
  * offer that acts in their name takes a second tap, so it is never an accident.
  */
-const HEAD = { do: 'Duet can do this', track: 'Worth tracking?', channel: 'Give this its own channel?', routine: 'Make this a routine?' }
-const ACCEPT = { do: 'Do it', track: 'Track it', channel: 'Create channel', routine: 'Add routine' }
-const ICON = { do: Sparkles, track: ListPlus, channel: Hash, routine: CalendarClock }
+const HEAD = { do: 'Duet can do this', track: 'Worth tracking?', channel: 'Give this its own channel?', routine: 'Make this a routine?', close: 'Looks finished. Close it?' }
+const ACCEPT = { do: 'Do it', track: 'Track it', channel: 'Create channel', routine: 'Add routine', close: 'Close it' }
+const ICON = { do: Sparkles, track: ListPlus, channel: Hash, routine: CalendarClock, close: CircleCheck }
 
 export function SuggestionCard({ suggestion, where, onChannel }: {
   suggestion: Suggestion
@@ -72,7 +72,7 @@ export function SuggestionCard({ suggestion, where, onChannel }: {
       )}
       <div className="approval-buttons">
         <button className="button quiet" disabled={busy !== undefined} onClick={() => void decide('dismiss')}>
-          {busy === 'dismiss' ? 'Dismissing…' : 'Not now'}
+          {busy === 'dismiss' ? 'Dismissing…' : suggestion.kind === 'close' ? 'Not yet' : 'Not now'}
         </button>
         <button className={`button${armed ? ' confirm' : ''}`} disabled={busy !== undefined} onClick={() => void decide('accept')}>
           {busy === 'accept' ? 'Working…' : armed ? 'Confirm' : ACCEPT[suggestion.kind]}

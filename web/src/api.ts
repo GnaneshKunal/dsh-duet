@@ -75,13 +75,22 @@ export interface TrackedItem {
   status: 'open' | 'done'
   createdAt: number
   updatedAt: number
+  /** The thing itself: the merge request, message or ticket it came from. */
+  link?: string
+  /** Someone outside is waiting, or it is costly to miss. Decides what Duet asks about. */
+  critical: boolean
+  /** Who closed it; `duet` closes get an undo. */
+  closedBy?: 'you' | 'duet'
+  closedAt?: number
+  /** What Duet saw that showed it was finished. */
+  closeNote?: string
 }
 
 /** Something the agent offers; nothing happens until the person accepts. */
 export interface Suggestion {
   id: string
   /** do: carry out a piece of work as a task. track: keep a deadline in view. */
-  kind: 'do' | 'track' | 'channel' | 'routine'
+  kind: 'do' | 'track' | 'channel' | 'routine' | 'close'
   title: string
   why: string
   /** channel: the name it would get. */

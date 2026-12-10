@@ -370,7 +370,7 @@ h1, h2, p { margin: 0; }
 
 /* ---------- routines ---------- */
 
-.routines { margin-top: 28px; }
+.routines { margin-top: 4px; }
 .section h2, .section-title { margin: 0 8px 6px; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
 .section-title { margin-top: 28px; }
 
@@ -637,8 +637,17 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 5px; borde
 .suggestion-where { margin-left: auto; color: var(--soft); font-size: 14px; font-weight: 400; }
 .suggestion-acts { color: var(--amber); font-size: 14px; }
 .button.confirm { background: var(--amber); color: var(--bg); }
-.suggested { display: grid; gap: 10px; margin-bottom: 28px; }
-.suggested h2 { margin-bottom: 0; }
+.needs-you { display: grid; gap: 10px; }
+.needs-you h2 { margin-bottom: 0; }
+.section + .section { margin-top: 28px; }
+.plate-group + .plate-group { margin-top: 14px; }
+.plate-group h3 { margin: 0 8px 4px; font-size: 13px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--soft); }
+.fold { display: flex; align-items: center; gap: 6px; margin: 6px 8px 0; padding: 6px 0; font-size: 15px; color: var(--soft); }
+.fold svg { transition: transform 0.15s; }
+.fold svg.turned { transform: rotate(90deg); }
+.finished .fold:first-child { margin-top: 0; font-weight: 550; }
+.item-critical { color: var(--red); }
+.task-sub a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 .starter-about { color: var(--soft); font-size: 15px; line-height: 1.35; }
 .starter .task-sub { overflow: visible; }
 .starter-time { border: 0; outline: 0; background: var(--bubble); color: var(--ink); border-radius: 8px; padding: 1px 6px; font: inherit; }
