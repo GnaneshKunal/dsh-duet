@@ -13,6 +13,18 @@ import { VoiceMode } from '../voicemode'
 
 const dayFormat = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' })
 const dayKey = (time: number) => new Date(time).toDateString()
+const stampFormat = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+const fullFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })
+/** Messages closer than this to the next one from the same side share one time. */
+const RUN_GAP = 5 * 60_000
+
+/** Whether a message ends its run: the other side speaks next, a while passes, or nothing follows. */
+function endsRun(items: Item[], index: number) {
+  const item = items[index]
+  if (item.kind === 'steps' || ('pending' in item && item.pending === true)) return false
+  const next = items.slice(index + 1).find(other => other.kind !== 'steps')
+  return next === undefined || next.kind !== item.kind || ('time' in next && next.time - item.time > RUN_GAP)
+}
 
 interface Props {
   kind: ThreadKind
@@ -123,6 +135,11 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
                   </div>
                 )}
                 <Row item={item} />
+                {'time' in item && endsRun(thread.items, index) && !(index === thread.items.length - 1 && item.kind === 'assistant' && thread.running) && (
+                  <time className={`stamp ${item.kind}`} dateTime={new Date(item.time).toISOString()} data-tip={fullFormat.format(item.time)}>
+                    {stampFormat.format(item.time)}
+                  </time>
+                )}
               </Fragment>
             )
           })}
