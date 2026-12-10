@@ -183,7 +183,9 @@ h1, h2, p { margin: 0; }
 }
 .composer textarea {
   flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: none;
-  padding: 9px 4px; line-height: 1.4; max-height: 160px;
+  /* A whole number of pixels per line: the box is sized from scrollHeight, which
+     rounds, and a fraction left over shows up as a scrollbar. */
+  padding: 9px 4px; line-height: 22px; max-height: 160px;
 }
 .composer textarea::placeholder { color: var(--soft); opacity: 0.75; }
 .composer-icon { display: grid; place-items: center; flex: none; width: 40px; height: 40px; border-radius: 50%; }
@@ -496,7 +498,7 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .voice {
   pointer-events: auto; position: relative;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
-  max-width: 720px; margin: 0 auto 10px; padding: 14px 64px 12px;
+  max-width: 720px; margin: 0 auto 6px; padding: 6px 64px;
   animation: fade 0.2s ease;
 }
 /* Just the mark, no disc behind it: it grows with the voice and breathes while thinking or talking. */
@@ -506,12 +508,9 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .voice-orb[data-phase='paused'] { opacity: 0.45; }
 .voice-error { max-width: 300px; margin: 0; color: var(--red); font-size: 14px; text-align: center; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* In voice mode the message box makes room for mute and end on its right. */
-.dock-row { display: flex; align-items: center; gap: 8px; max-width: 720px; margin: 0 auto; }
-.dock-row > .composer-wrap { flex: 1; min-width: 0; }
-.voice-controls { display: flex; gap: 8px; pointer-events: auto; }
-.voice-controls .voice-mute, .voice-controls .voice-end { width: 52px; height: 52px; box-shadow: var(--lift); }
-.voice-controls .voice-mute { background: var(--card); }
+/* In voice mode mute and end sit inside the message box, where dictate and voice were. */
+.voice-controls { display: flex; flex: none; gap: 4px; }
+.voice-controls .voice-mute, .voice-controls .voice-end { width: 40px; height: 40px; }
 .voice-orb {
   --level: 0;
   flex: none; display: grid; place-items: center; width: 52px; height: 52px; border-radius: 50%;
@@ -601,7 +600,7 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 
   .dock { padding: 8px 20px 16px; }
   .composer { padding: 5px 5px 5px 8px; border-radius: 16px; }
-  .composer textarea { padding: 6px; }
+  .composer textarea { padding: 6px; line-height: 20px; }
   .composer input { padding: 6px 6px 6px 8px; }
   .composer-icon, .composer-go { width: 32px; height: 32px; }
   .composer-icon svg, .composer-go svg { width: 17px; height: 17px; }
@@ -648,6 +647,12 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
   .field > span { font-size: 12.5px; }
   .field input, .field textarea { padding: 8px 10px; border-radius: 10px; }
   .voice-pill { top: 56px; }
+  .voice { padding: 4px 64px; }
+  .voice .voice-orb, .voice .voice-orb[data-phase] { width: 56px; height: 56px; }
+  .voice .voice-orb svg { width: 40px; height: 40px; }
+  .voice-controls .voice-mute, .voice-controls .voice-end { width: 32px; height: 32px; }
+  .voice-controls svg { width: 16px; height: 16px; }
+  .voice-error { font-size: 12.5px; }
 }
 
 /* The panel beside the conversation needs room for the conversation too. */

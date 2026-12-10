@@ -10,6 +10,6 @@ export const VoiceMode = createContext<{
   toggle: (target: VoiceTarget) => void
   /** The place in the open conversation where the voice bar goes; null when that conversation is not on screen. */
   setSlot: (element: HTMLElement | null) => void
-  /** The place beside the message box where mute and end go. */
+  /** The place inside the message box where mute and end go. */
   setControls: (element: HTMLElement | null) => void
 }>({ toggle() {}, setSlot() {}, setControls() {} })

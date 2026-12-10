@@ -260,7 +260,7 @@ export function Voice({ kind, id, where, slot, controls, onOpen, onClose }: Prop
 
   // With the conversation open: just the circle above the message box, which
   // shows by itself whether it listens, thinks or talks; mute and end sit
-  // beside the box. Words appear only for a problem; screen readers get them all.
+  // inside the box. Words appear only for a problem; screen readers get them all.
   if (slot !== null) {
     return (
       <>

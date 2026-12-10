@@ -13,8 +13,10 @@ interface Props {
   onSend: (text: string, options?: { mode?: SendMode }) => void
   onStop: () => void
   onVoice?: () => void
-  /** Voice mode is on in this conversation: its own buttons sit beside the box, so the voice button steps aside. */
+  /** Voice mode is on in this conversation: mute and end take the place of the dictate and voice buttons. */
   voiceOn?: boolean
+  /** Receives the spot in the box where voice mode puts mute and end. */
+  voiceControls?: (element: HTMLElement | null) => void
 }
 
 interface Attachment {
@@ -28,7 +30,7 @@ interface Attachment {
 }
 
 const MAX_BYTES = 25 * 1024 * 1024
-export function Composer({ placeholder, running, disabled, onSend, onStop, onVoice, voiceOn = false }: Props) {
+export function Composer({ placeholder, running, disabled, onSend, onStop, onVoice, voiceOn = false, voiceControls }: Props) {
   const [text, setText] = useState('')
   const [files, setFiles] = useState<Attachment[]>([])
   const area = useRef<HTMLTextAreaElement>(null)
@@ -152,7 +154,8 @@ export function Composer({ placeholder, running, disabled, onSend, onStop, onVoi
             }
           }}
         />
-        {/* In voice mode the microphone is already listening; its mute sits beside the box. */}
+        {/* In voice mode the microphone is already listening: mute and end sit here instead. */}
+        {voiceOn && <span className="voice-controls" ref={voiceControls} />}
         {!voiceOn && (
           <button
             className="composer-icon"

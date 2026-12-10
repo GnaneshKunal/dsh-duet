@@ -102,18 +102,16 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
 
       <div className="dock">
         {voice && <div className="voice-slot" ref={voiceMode.setSlot} />}
-        <div className="dock-row">
-          <Composer
-            placeholder={placeholder}
-            running={thread.running}
-            disabled={id === undefined}
-            onSend={send}
-            onStop={stop}
-            onVoice={() => { if (id !== undefined) voiceMode.toggle({ kind, id }) }}
-            voiceOn={voice}
-          />
-          {voice && <div className="voice-controls" ref={voiceMode.setControls} />}
-        </div>
+        <Composer
+          placeholder={placeholder}
+          running={thread.running}
+          disabled={id === undefined}
+          onSend={send}
+          onStop={stop}
+          onVoice={() => { if (id !== undefined) voiceMode.toggle({ kind, id }) }}
+          voiceOn={voice}
+          voiceControls={voiceMode.setControls}
+        />
       </div>
     </>
   )
