@@ -68,6 +68,30 @@ export interface Task {
   changedAt?: number
 }
 
+/** One meeting as the agent last read it from the calendar. Times are milliseconds. */
+export interface ScheduleEvent {
+  id: string
+  title: string
+  start: number
+  end: number
+  allDay: boolean
+  location?: string
+  /** Video call address. */
+  link?: string
+  attendees?: string
+  response?: 'accepted' | 'tentative' | 'needsAction'
+  /** The channel it belongs to, when the agent matched one. */
+  channelId?: string
+}
+
+export interface Schedule {
+  events: ScheduleEvent[]
+  /** When the agent last read the calendar; 0 before the first read. */
+  updatedAt: number
+  /** A read is running now. */
+  refreshing: boolean
+}
+
 /** Something the person keeps in view until it is done. No agent runs for it. */
 export interface TrackedItem {
   id: string
@@ -258,6 +282,8 @@ function voiceTurn() {
 export const api = {
   bootstrap: () => request<Bootstrap>('GET', 'bootstrap'),
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
+  schedule: () => request<Schedule>('GET', 'schedule'),
+  refreshSchedule: () => request<{ started: boolean }>('POST', 'schedule/refresh', {}),
   markSeen: (id: string, at: number) => request<{ channel: Channel }>('POST', `channels/${id}/seen`, { at }),
   updateChannel: (id: string, patch: { name?: string; rules?: string }) => request<{ channel: Channel }>('PATCH', `channels/${id}`, patch),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),

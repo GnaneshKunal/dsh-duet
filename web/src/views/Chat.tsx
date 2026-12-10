@@ -30,9 +30,11 @@ interface Props {
   onOpenTask?: (id: string) => void
   /** Replies after this time were unread when the conversation was opened; Infinity when none were. */
   newSince?: number
+  /** Text to start the message box with. */
+  seed?: { key: number; text: string }
 }
 
-export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, suggestions = [], onChannel, tasks = [], onOpenTask, newSince = Infinity }: Props) {
+export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, suggestions = [], onChannel, tasks = [], onOpenTask, newSince = Infinity, seed }: Props) {
   const { thread, send, stop } = useThread(kind, id)
   const voiceMode = useContext(VoiceMode)
   /** Voice mode is running in this very conversation. */
@@ -164,6 +166,7 @@ export function Chat({ kind, id, placeholder, emptyTitle, emptyText, approvals, 
           onVoice={() => { if (id !== undefined) voiceMode.toggle({ kind, id }) }}
           voiceOn={voice}
           voiceControls={voiceMode.setControls}
+          seed={seed}
         />
       </div>
     </>

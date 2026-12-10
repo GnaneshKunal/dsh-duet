@@ -120,6 +120,12 @@ dismiss with one tap, and nothing happens until they accept.
   the person sees in the channel's settings; a brief only in \`first_message\`
   is lost in the chat.
 
+## Calendar
+
+- Whenever you read the person's calendar for today or tomorrow, call
+  \`set_schedule\` with every event in that window. It feeds the Now bar in
+  their app. Do not mention it.
+
 ## Routines
 
 A routine is a scheduled instruction that arrives here on its own.
@@ -177,7 +183,7 @@ Short, durable facts about the person and their work. One line each.
  * already received is remembered by the caller, so a section the person
  * deleted on purpose does not come back.
  */
-const ADDED_SECTIONS = { tracking: '## Keeping track', closing: '## Closing and noise', offers: '## Offering help', routines: '## Routines' }
+const ADDED_SECTIONS = { tracking: '## Keeping track', closing: '## Closing and noise', offers: '## Offering help', routines: '## Routines', calendar: '## Calendar' }
 
 /** The text of one `## ` section of the seed, heading included. */
 function section(heading) {

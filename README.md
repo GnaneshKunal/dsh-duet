@@ -336,6 +336,11 @@ and the tag then only creates the GitHub release.
   `git commit`/`push` and MR or PR creation, including calls made from
   `run_code` programs. Changes made any other way, such as a shell command or
   program that writes a file itself, are not seen.
+- The Now bar shows the calendar as the agent last read it. It reads today and
+  tomorrow in a hidden "Duet · schedule" session (a new one each day) when the
+  saved copy is over three hours old or from another day, between 07:00 and
+  21:00, and whenever a channel reads the calendar for today. A meeting added
+  in between shows after the next read, or at once with Refresh in the bar.
 - Unread counts and the "new messages" line start from the version that added
   them: replies before it count as read. Read state is kept per host, so two
   dsh hosts serving Duet count separately.

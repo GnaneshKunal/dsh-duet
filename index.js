@@ -30,6 +30,7 @@ import { Store, dshHome } from './src/host/store.js'
 import { registerTaskTool } from './src/host/tasktool.js'
 import { createTracker } from './src/host/track.js'
 import { createSuggestions } from './src/host/suggest.js'
+import { createSchedule } from './src/host/schedule.js'
 import { STARTERS, isQuietReply, timing } from './src/host/routines.js'
 import { RULES_END, RULES_START, TASK_UPDATE, changeOf, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
@@ -544,7 +545,77 @@ export async function apply(ctx, config = {}) {
   })
 
   const isTaskSession = sessionId => store.taskBySession(sessionId) !== undefined
-  const taskTool = await registerTaskTool(ctx, { isChannelSession, isTaskSession, startTask, createChannel, alert, tracker, suggestions, ownerOf }).catch(error => {
+
+  // The "Now" bar. The agent reads the calendar in a session of its own, so
+  // the refreshes never show in a conversation; the page does the counting.
+  let scheduleRun // { sessionId, since } while a refresh turn runs
+  const schedule = createSchedule({
+    store,
+    timeZone,
+    channelByName: name => store.channels.find(c => c.name.toLowerCase() === name.toLowerCase()),
+    onChange: () => pushSchedule(),
+  })
+  const scheduleView = () => ({ ...schedule.view(), refreshing: scheduleRun !== undefined })
+  const pushSchedule = () => hub.broadcast('schedule', scheduleView())
+  const isScheduleSession = sessionId => sessionId !== undefined && store.state.scheduleSession?.id === sessionId
+  const localDay = time => new Intl.DateTimeFormat('en-CA', { timeZone: timeZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(time)
+  const localHour = time => Number(new Intl.DateTimeFormat('en-US', { timeZone: timeZone(), hour: 'numeric', hourCycle: 'h23' }).format(time))
+
+  async function refreshSchedule() {
+    if (scheduleRun !== undefined && Date.now() - scheduleRun.since < 10 * 60_000) return false
+    const today = localDay(Date.now())
+    // A fresh session each day keeps the calendar reads from piling up in one context.
+    let session = store.state.scheduleSession
+    if (session?.day !== today) {
+      session = { id: await host.createSession('Duet · schedule'), day: today }
+      store.state.scheduleSession = session
+      await store.save()
+      taskTool.refresh(session.id)
+    }
+    const channels = store.channels.filter(c => !c.main)
+      .map(c => `- ${c.name}${c.rules ? `: ${c.rules.replace(/\s+/g, " ").slice(0, 4000)}` : ''}`).join('\n')
+    scheduleRun = { sessionId: session.id, since: Date.now() }
+    pushSchedule()
+    const tomorrow = localDay(Date.now() + 24 * 3600_000)
+    await host.prompt(session.id, [
+      `Read the person's calendar for ${today} and ${tomorrow} (time zone ${timeZone()}), then call set_schedule once with every event in those two days that they attend.`,
+      'If a calendar read fails with a DLP or policy error, read the day in smaller windows (a few hours, then one hour) and skip only the window that still fails.',
+      'Leave out declined events, focus time, working-location and out-of-office blocks. Give the join link and location when the event has them.',
+      channels.length > 0 ? `Their Duet channels, to fill in "channel" when a meeting clearly belongs to one:\n${channels}` : '',
+      'Do nothing else. Do not write files or message anyone. When set_schedule has saved, reply with one word: Done.',
+    ].filter(Boolean).join('\n\n'), { clientTimeZone: timeZone() }).catch(error => {
+      scheduleRun = undefined
+      pushSchedule()
+      throw error
+    })
+    return true
+  }
+
+  ctx.on('session/event', (session, event) => {
+    if (scheduleRun === undefined || session?.id !== scheduleRun.sessionId || event?.type !== 'turn/end') return
+    scheduleRun = undefined
+    pushSchedule()
+  })
+
+  // Refresh when the saved schedule is from another day or over three hours
+  // old, during waking hours only.
+  let lastAttempt = 0
+  ctx.effect(() => {
+    const check = () => {
+      const now = Date.now()
+      const hour = localHour(now)
+      const saved = schedule.updatedAt()
+      const stale = saved === 0 || localDay(saved) !== localDay(now) || now - saved > 3 * 3600_000
+      if (!stale || hour < 7 || hour >= 21 || now - lastAttempt < 30 * 60_000) return
+      lastAttempt = now
+      refreshSchedule().catch(error => logger.warn(`duet: schedule refresh failed (${host.failure(error).message})`))
+    }
+    const first = setTimeout(check, 60_000)
+    const timer = setInterval(check, 5 * 60_000)
+    return () => { clearTimeout(first); clearInterval(timer) }
+  }, 'duet: schedule refresh')
+
+  const taskTool = await registerTaskTool(ctx, { isChannelSession, isTaskSession, isScheduleSession, startTask, createChannel, alert, tracker, suggestions, ownerOf, schedule }).catch(error => {
     // Chat still works without it; tasks can be added from the Tasks tab.
     logger.warn(`duet: start_task tool unavailable (${error instanceof Error ? error.message : String(error)})`)
     return { refresh() {} }
@@ -742,6 +813,13 @@ export async function apply(ctx, config = {}) {
         pushChannels()
       }
       sendJson(res, 200, { channel: publicChannel(channel) })
+    },
+    'GET schedule': async (_req, res) => sendJson(res, 200, scheduleView()),
+    // The person asked for a fresh read now.
+    'POST schedule/refresh': async (_req, res) => {
+      lastAttempt = Date.now()
+      const started = await refreshSchedule()
+      sendJson(res, 202, { started })
     },
     'PATCH channels/:id': async (req, res, [id]) => {
       const body = await readJson(req)
@@ -1141,7 +1219,7 @@ export async function apply(ctx, config = {}) {
       const params = new URL(req.url, 'http://duet.invalid').searchParams
       const page = { id: params.get('page') ?? undefined, visible: params.get('visible') !== '0' }
       // Sent again on every reconnect, so a page that slept catches up by itself.
-      hub.add(sse, [['channels', channelList()], ['approvals', approvals.list()], ['tasks', taskList()], ['items', tracker.list()], ['suggestions', suggestions.list()], ['rev', Date.now()]], page)
+      hub.add(sse, [['channels', channelList()], ['approvals', approvals.list()], ['tasks', taskList()], ['items', tracker.list()], ['suggestions', suggestions.list()], ['schedule', scheduleView()], ['rev', Date.now()]], page)
       await new Promise(resolve => sse.signal.addEventListener('abort', resolve, { once: true }))
     },
 

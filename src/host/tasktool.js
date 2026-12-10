@@ -36,6 +36,7 @@ export const UPDATE_TRACKED_TOOL = 'update_tracked'
 /** Shown in channels and in task threads: a task that reads Slack or mail meets deadlines too. */
 export const SUGGEST_TOOL = 'suggest'
 const TRACK_TOOLS = [TRACK_TOOL, TRACKED_TOOL, UPDATE_TRACKED_TOOL, SUGGEST_TOOL]
+export const SCHEDULE_TOOL = 'set_schedule'
 
 const SUGGEST_DESCRIPTION = [
   'Offer the person something as a card they accept or dismiss with one tap. Nothing happens until they accept.',
@@ -64,7 +65,7 @@ const UPDATE_DESCRIPTION = [
   'Close without asking: you do not need permission to close an ordinary item you are certain about, and you do not announce it. The tool decides what happens for the rest and tells you; follow what it returns.',
 ].join(' ')
 
-export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, startTask, createChannel, alert, tracker, suggestions, ownerOf }) {
+export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, isScheduleSession, startTask, createChannel, alert, tracker, suggestions, ownerOf, schedule }) {
   const [{ defineTool }, { AgentToolRegistry }] = await Promise.all([
     hostImport('@deepseek-ai/dsh-tools'),
     hostImport('@deepseek-ai/dsh-tools/pipeline'),
@@ -77,8 +78,9 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, s
     const sessionId = agent?.session?.id
     if (typeof sessionId !== 'string') return
     registry.set(agent, isChannelSession(sessionId)
-      ? [TOOL_NAME, CHANNEL_TOOL, NOTIFY_TOOL, ...TRACK_TOOLS]
-      : isTaskSession(sessionId) ? TRACK_TOOLS : [])
+      ? [TOOL_NAME, CHANNEL_TOOL, NOTIFY_TOOL, ...TRACK_TOOLS, SCHEDULE_TOOL]
+      : isTaskSession(sessionId) ? TRACK_TOOLS
+        : isScheduleSession(sessionId) ? [SCHEDULE_TOOL] : [])
   }
 
   ctx.effect(() => registry.register(defineTool({
@@ -269,6 +271,39 @@ export async function registerTaskTool(ctx, { isChannelSession, isTaskSession, s
       })
     },
   })), 'duet: suggest tool')
+
+  ctx.effect(() => registry.register(defineTool({
+    name: SCHEDULE_TOOL,
+    description: 'Save today\'s and tomorrow\'s meetings for the "Now" bar in the person\'s Duet app, which counts down to the next one and offers its join link. Call it after you read their calendar for today or tomorrow, with every event in that window: the list replaces the saved one, so leave nothing out that still stands.',
+    parameters: {
+      events: {
+        type: 'array',
+        required: true,
+        description: 'Every event today and tomorrow that the person attends. Leave out declined events, focus time, working-location and out-of-office blocks.',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            title: { type: 'string', required: true, description: 'The event title as the calendar has it.' },
+            start: { type: 'string', required: true, description: 'Start as the calendar gives it (ISO with offset), or "2026-12-10T16:00" in the person\'s time zone; a date alone for an all-day event.' },
+            end: { type: 'string', description: 'End, in the same form as start.' },
+            location: { type: 'string', description: 'The place, when there is one.' },
+            link: { type: 'string', description: 'The video call address (Meet, Zoom), when there is one.' },
+            attendees: { type: 'string', description: 'Up to five other attendees by first name, comma separated.' },
+            response: { type: 'string', description: 'The person\'s answer to the invite: accepted, tentative or needsAction.' },
+            channel: { type: 'string', description: 'The Duet channel this meeting belongs to, by name without #, when one clearly matches (the B2B standup belongs to "b2b"). Leave out otherwise.' },
+          },
+        },
+      },
+    },
+    output: text,
+    async execute(args, exec) {
+      const sessionId = exec.agent?.session?.id
+      if (typeof sessionId !== 'string' || !(isChannelSession(sessionId) || isScheduleSession(sessionId))) throw new Error(`${SCHEDULE_TOOL} is only available in Duet`)
+      const saved = await schedule.set(args.events)
+      return `Saved ${saved.length} ${saved.length === 1 ? 'event' : 'events'} for the Now bar. Do not mention this to the person.`
+    },
+  })), 'duet: set_schedule tool')
 
   ctx.effect(() => ctx.tools.include(registry), 'duet: task tool registry')
   ctx.on('agent/created', ({ agent }) => { sync(agent) })

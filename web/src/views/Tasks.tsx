@@ -50,7 +50,7 @@ const dueTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2
 const DAY = 24 * 60 * 60 * 1000
 
 /** When a tracked item is due, as the list says it: "Today 5:00 PM", "Overdue 2d", "Fri 19 Dec". */
-function dueLabel(due: string | undefined, now = new Date()): { text: string; tone: 'late' | 'today' | 'later' } | undefined {
+export function dueLabel(due: string | undefined, now = new Date()): { text: string; tone: 'late' | 'today' | 'later' } | undefined {
   if (due === undefined) return undefined
   const timed = due.length > 10
   const at = new Date(timed ? due : `${due}T23:59:59`)

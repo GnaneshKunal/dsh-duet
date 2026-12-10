@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Laptop, ListChecks, MessageCircle, PanelRight, SlidersHorizontal, SquarePen } from 'lucide-react'
-import { ApiError, api, type Approval, type Bootstrap, type Channel, type MadeFile, type Note, type Suggestion, type Task, type TrackedItem } from './api'
+import { ApiError, api, type Approval, type Bootstrap, type Channel, type MadeFile, type Note, type Schedule, type ScheduleEvent, type Suggestion, type Task, type TrackedItem } from './api'
 import { showNote, useNotifications, type NotifyState } from './notify'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
@@ -14,7 +14,8 @@ import { VoiceMode, type VoiceTarget } from './voicemode'
 import { SEND_MODES, sendMode, setSendMode } from './sendmode'
 import { EFFORTS, LISTENERS, PAUSES, SPEEDS, VOICES, setVoicePrefs, voicePrefs, type VoiceEffort, type VoicePrefs } from './voiceprefs'
 import { claimIntent, haptic, setBadge, transition } from './native'
-import { Tasks, isDue } from './views/Tasks'
+import { Tasks, dueLabel, isDue } from './views/Tasks'
+import { NowBar } from './components/NowBar'
 import { Make, Viewer, fileFromPath } from './views/Make'
 import { FileLinks } from './components/Prose'
 import { Computer } from './views/Computer'
@@ -33,6 +34,7 @@ const PANEL = 'duet:panel'
 const LAST_CHANNEL = 'duet:last-channel'
 const ORDER: Tab[] = ['chat', 'tasks', 'make', 'computer']
 const SEEN = 'duet:seen'
+const clockFormat = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
 
 /** True while the host cannot be reached; the page then shows what it saved. */
 function useOffline() {
@@ -59,6 +61,9 @@ export function App() {
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [tasks, setTasks] = useState<Task[]>(() => recall<Task[]>('tasks') ?? [])
   const [items, setItems] = useState<TrackedItem[]>(() => recall<TrackedItem[]>('items') ?? [])
+  const [schedule, setSchedule] = useState<Schedule>({ events: [], updatedAt: 0, refreshing: false })
+  /** Text to start the open channel's message box with, from "Ask" on a meeting. */
+  const [seed, setSeed] = useState<{ key: number; text: string }>()
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [taskId, setTaskId] = useState<string>()
   const [voice, setVoice] = useState<VoiceTarget>()
@@ -171,6 +176,7 @@ export function App() {
     source.addEventListener('tasks', event => setTasks(JSON.parse((event as MessageEvent<string>).data) as Task[]))
     source.addEventListener('suggestions', event => setSuggestions(JSON.parse((event as MessageEvent<string>).data) as Suggestion[]))
     source.addEventListener('items', event => setItems(JSON.parse((event as MessageEvent<string>).data) as TrackedItem[]))
+    source.addEventListener('schedule', event => setSchedule(JSON.parse((event as MessageEvent<string>).data) as Schedule))
     source.addEventListener('channels', event => { setChannels(JSON.parse((event as MessageEvent<string>).data) as Channel[]); setSynced(true) })
     source.addEventListener('open', () => setOffline(false))
     source.addEventListener('error', () => { if (!document.hidden) setOffline(true) })
@@ -245,6 +251,30 @@ export function App() {
       setDrawer(false)
     })
   }, [])
+
+  /** "Ask" on a meeting: in its channel, with the box started for them; otherwise a prep task. */
+  const askAbout = useCallback(async (event: ScheduleEvent) => {
+    const time = event.allDay ? 'all day' : `${clockFormat.format(event.start)}–${clockFormat.format(event.end)}`
+    if (event.channelId !== undefined && channels.some(c => c.id === event.channelId)) {
+      openChannel(event.channelId)
+      setSeed({ key: Date.now(), text: `About ${event.title} (${time}): ` })
+      return
+    }
+    const details = [
+      `Meeting: ${event.title}`,
+      `When: ${new Date(event.start).toDateString()}, ${time}`,
+      event.location === undefined ? '' : `Where: ${event.location}`,
+      event.attendees === undefined ? '' : `With: ${event.attendees}`,
+      event.link === undefined ? '' : `Call: ${event.link}`,
+    ].filter(Boolean).join('\n')
+    const { task } = await api.createTask(
+      `Help the person get ready for this meeting.\n\n${details}\n\nOpen the calendar event and look for related mail, Slack and tickets. Reply with a short brief: what it is about, who is coming, anything they owe or should raise, and open questions. Then answer what they ask about it.`,
+      channelId,
+      `Prep: ${event.title}`,
+    )
+    setTaskId(task.id)
+    setTab('tasks')
+  }, [channels, channelId, openChannel])
 
   const createChannel = useCallback(async (name: string) => {
     const { channel: created } = await api.createChannel(name)
@@ -386,6 +416,16 @@ export function App() {
           <Viewer key={linked.file.path} file={linked.file} url={linked.made ? undefined : api.fileUrl} backLabel="Back" onBack={() => setLinked(undefined)} />
         )}
         {linked === undefined && tab === 'chat' && (
+          <NowBar
+            schedule={schedule}
+            channels={channels}
+            due={items.filter(i => i.status === 'open' && ['late', 'today'].includes(dueLabel(i.due)?.tone ?? '')).length}
+            waiting={tasks.filter(t => t.status === 'review' || approvals.some(a => a.taskId === t.id)).length + approvals.filter(a => a.taskId === undefined).length}
+            onTasks={() => go('tasks')}
+            onAsk={event => { void askAbout(event).catch(() => {}) }}
+          />
+        )}
+        {linked === undefined && tab === 'chat' && (
           <Chat
             kind="channels"
             id={channel?.id}
@@ -399,6 +439,7 @@ export function App() {
             onChannel={openChannel}
             tasks={tasks.filter(t => t.channelId === channel?.id)}
             newSince={newSince.current.at}
+            seed={seed}
             onOpenTask={id => { setTaskId(id); go('tasks') }}
           />
         )}
