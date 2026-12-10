@@ -284,6 +284,10 @@ files hot-reload. Then:
 
 Open the printed login URL once, then go to `/duet/` on that host.
 
+Both variables matter. Without them the dev host uses the live workspace and
+state file: its tasks show up in your real channels, its channel agents answer
+in your real conversations, and the two hosts overwrite each other's state.
+
 ## Releasing
 
 Every push and pull request is built by `.github/workflows/ci.yml`. To publish
@@ -321,6 +325,20 @@ and the tag then only creates the GitHub release.
 - Nothing is queued while offline: a message written then has to be sent again.
 - Servers loaded directly with `dsh-mcp-client`, rather than through the MCP
   manager, work for the agent but are not listed under Connectors.
+- The service worker shows nothing for a push that arrives while a Duet window
+  is on screen. Chrome accepts that; Safari (the iPhone app) may revoke push
+  permission after repeated pushes that show nothing. It should be rare, since
+  the host does not push while it knows a page is watching. If the iPhone stops
+  getting notifications, look here first: the safe form is a quiet notification
+  with the same `tag` instead of none.
+- A task's change row and the note its channel gets come from the tools it
+  called: Slack, Jira, Confluence, mail and calendar writes, file write and edit,
+  `git commit`/`push` and MR or PR creation, including calls made from
+  `run_code` programs. Changes made any other way, such as a shell command or
+  program that writes a file itself, are not seen.
+- Unread counts and the "new messages" line start from the version that added
+  them: replies before it count as read. Read state is kept per host, so two
+  dsh hosts serving Duet count separately.
 
 ## iPhone app
 
