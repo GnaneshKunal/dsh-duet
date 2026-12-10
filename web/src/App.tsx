@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Laptop, ListChecks, MessageCircle, SlidersHorizontal, SquarePen } from 'lucide-react'
-import { ApiError, api, type Approval, type Bootstrap, type Channel, type Note, type Suggestion, type Task, type TrackedItem } from './api'
+import { Laptop, ListChecks, MessageCircle, PanelRight, SlidersHorizontal, SquarePen } from 'lucide-react'
+import { ApiError, api, type Approval, type Bootstrap, type Channel, type MadeFile, type Note, type Suggestion, type Task, type TrackedItem } from './api'
 import { showNote, useNotifications, type NotifyState } from './notify'
 import { Mark, MenuGlyph } from './components/Glyphs'
 import { ChannelList } from './components/ChannelList'
 import { Drawer } from './components/Drawer'
 import { ChannelSheet } from './components/ChannelSheet'
+import { ChannelPanel } from './components/ChannelPanel'
 import { Chat } from './views/Chat'
 import { Voice } from './views/Voice'
 import { forgetAll, keepStorage, recall, remember } from './cache'
@@ -24,7 +25,10 @@ const TABS = [
   { id: 'chat', label: 'Chat', icon: MessageCircle },
   { id: 'tasks', label: 'Tasks', icon: ListChecks },
   { id: 'make', label: 'Make', icon: SquarePen },
+  { id: 'computer', label: 'Computer', icon: Laptop },
 ] as const
+
+const PANEL = 'duet:panel'
 
 const LAST_CHANNEL = 'duet:last-channel'
 const ORDER: Tab[] = ['chat', 'tasks', 'make', 'computer']
@@ -67,8 +71,11 @@ export function App() {
     setControls: setVoiceControls,
   }), [voice])
   const [sheet, setSheet] = useState(false)
-  /** A workspace file opened from a link in a reply. */
-  const [linked, setLinked] = useState<string>()
+  /** A file opened over the page: a workspace file linked from a reply, or a made file from the side panel. */
+  const [linked, setLinked] = useState<{ file: MadeFile; made: boolean }>()
+  const openLink = useCallback((path: string) => setLinked({ file: fileFromPath(path), made: false }), [])
+  /** Wide screens: the panel beside the conversation. */
+  const [panel, setPanel] = useState(() => localStorage.getItem(PANEL) !== 'off')
   const [channels, setChannels] = useState<Channel[]>(() => recall<Bootstrap>('boot')?.channels ?? [])
   /** Bumped when files or routines may have changed on the host. */
   const [rev, setRev] = useState(0)
@@ -270,7 +277,7 @@ export function App() {
   // On a wide screen the sections sit in the sidebar and the bottom bar goes away.
   const sideTabs = (
     <nav className="side-tabs" aria-label="Sections">
-      {[...TABS, { id: 'computer', label: 'Computer', icon: Laptop } as const].map(({ id, label, icon: Icon }) => (
+      {TABS.map(({ id, label, icon: Icon }) => (
         <button key={id} className="channel" aria-current={tab === id && linked === undefined ? 'page' : undefined} onClick={() => go(id)}>
           <span className="channel-icon"><Icon size={18} strokeWidth={1.8} /></span>
           <span className="channel-name">{label}</span>
@@ -289,7 +296,7 @@ export function App() {
       {sheet && channel !== undefined && <ChannelSheet key={channel.id} channel={channel} onClose={() => setSheet(false)} />}
 
       <VoiceMode.Provider value={voiceMode}>
-      <FileLinks.Provider value={setLinked}>
+      <FileLinks.Provider value={openLink}>
       <main className="stage">
         {voice !== undefined && (
           <Voice
@@ -306,16 +313,16 @@ export function App() {
           />
         )}
         <header className="topbar">
-          <button className="round menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
+          <button className="bar-button menu-button" aria-label="Channels" onClick={() => setDrawer(true)}>
             <MenuGlyph />
             {(unread.size > 0 || approvals.some(a => a.taskId === undefined && a.channelId !== channelId)) && <span className="badge" aria-label="Something new" />}
           </button>
           <div className="topbar-center">
-            <button className="round orb" aria-label="Main thread" onClick={() => {
+            <button className="bar-button home-button" aria-label="Main thread" onClick={() => {
               const main = channels.find(c => c.main)
               if (main !== undefined) openChannel(main.id)
             }}>
-              <Mark size={34} />
+              <Mark size={24} />
             </button>
             {tab !== 'computer' && channel !== undefined && (!channel.main || tab === 'chat') && (
               <button className="channel-chip" aria-label="Channel settings" onClick={() => setSheet(true)}>
@@ -324,10 +331,21 @@ export function App() {
                 <SlidersHorizontal size={13} />
               </button>
             )}
+            {tab === 'chat' && channel?.running === true && <span className="bar-status">Working</span>}
             {offline && <span className="offline-chip" role="status">Offline · showing saved</span>}
           </div>
+          {tab === 'chat' && linked === undefined && channel !== undefined && (
+            <button
+              className="bar-button panel-toggle"
+              aria-label="Side panel"
+              aria-pressed={panel}
+              onClick={() => setPanel(shown => { localStorage.setItem(PANEL, shown ? 'off' : 'on'); return !shown })}
+            >
+              <PanelRight size={17} strokeWidth={1.8} />
+            </button>
+          )}
           <div className="account">
-            <button className="round avatar" aria-label="Account" aria-expanded={account} onClick={() => setAccount(v => !v)}>
+            <button className="avatar" aria-label="Account" aria-expanded={account} onClick={() => setAccount(v => !v)}>
               {initial}
             </button>
             {account && (
@@ -344,7 +362,7 @@ export function App() {
         </header>
 
         {linked !== undefined && (
-          <Viewer key={linked} file={fileFromPath(linked)} url={api.fileUrl} backLabel="Back" onBack={() => setLinked(undefined)} />
+          <Viewer key={linked.file.path} file={linked.file} url={linked.made ? undefined : api.fileUrl} backLabel="Back" onBack={() => setLinked(undefined)} />
         )}
         {linked === undefined && tab === 'chat' && (
           <Chat
@@ -397,25 +415,27 @@ export function App() {
         )}
 
         <nav className="tabbar" aria-label="Sections">
-          <div className="tabs">
-            {TABS.map(({ id, label, icon: Icon }) => (
-              <button key={id} className="tab" aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
-                <Icon size={24} strokeWidth={1.8} />
-                <span>{label}</span>
-                {id === 'tasks' && attention > 0 && <span className="tab-count">{attention}</span>}
-              </button>
-            ))}
-          </div>
-          <button
-            className="round computer"
-            aria-label="Computer"
-            aria-current={tab === 'computer' ? 'page' : undefined}
-            onClick={() => go('computer')}
-          >
-            <Laptop size={26} strokeWidth={1.8} />
-          </button>
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button key={id} className="tab" aria-label={label} aria-current={tab === id ? 'page' : undefined} onClick={() => go(id)}>
+              <Icon size={24} strokeWidth={1.8} />
+              {id === 'tasks' && attention > 0 && <span className="tab-count">{attention}</span>}
+            </button>
+          ))}
         </nav>
       </main>
+      {panel && tab === 'chat' && linked === undefined && channel !== undefined && (
+        <ChannelPanel
+          channel={channel}
+          tasks={scopedTasks}
+          approvals={approvals}
+          rev={rev}
+          onOpenTask={id => { setTaskId(id); go('tasks') }}
+          onOpenFile={file => setLinked({ file, made: true })}
+          onAllTasks={() => go('tasks')}
+          onAllFiles={() => go('make')}
+          onSettings={() => setSheet(true)}
+        />
+      )}
       </FileLinks.Provider>
       </VoiceMode.Provider>
     </div>
