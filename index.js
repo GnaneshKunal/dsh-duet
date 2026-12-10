@@ -165,7 +165,14 @@ export async function apply(ctx, config = {}) {
     if (store.patchTask(id, patch) !== undefined) hub.broadcast('tasks', taskList())
   }
 
-  const tracker = createTracker({ store, onChange: () => hub.broadcast('items', tracker.list()) })
+  const tracker = createTracker({
+    store,
+    onChange: () => {
+      hub.broadcast('items', tracker.list())
+      // A card asking to close an item goes away with the item.
+      if (store.suggestions.some(s => s.kind === 'close' && s.status === 'open')) hub.broadcast('suggestions', suggestions.list())
+    },
+  })
 
   /** Latest reply per channel in the turn that is running. */
   const channelReply = new Map()
@@ -508,6 +515,26 @@ export async function apply(ctx, config = {}) {
       }))
   }
 
+  /**
+   * Starter routines added before their wording changed keep the old
+   * instruction, so bring them up to date once per start. One whose
+   * instruction no longer begins the way a starter does was rewritten by the
+   * person and is left alone.
+   */
+  let startersFresh = false
+  async function refreshStarters() {
+    if (startersFresh) return
+    startersFresh = true
+    const added = store.state.starters ?? {}
+    const entries = await host.invoke('schedule', 'catalog', {})
+    for (const starter of STARTERS) {
+      const entry = (Array.isArray(entries) ? entries : []).find(e => e?.id === added[starter.kind] && e.status !== 'ended')
+      const lead = starter.prompt.slice(0, starter.prompt.indexOf('.') + 1)
+      if (entry === undefined || entry.prompt === starter.prompt || !String(entry.prompt).startsWith(lead)) continue
+      await host.invoke('schedule', 'edit', { request: { id: entry.id, action: 'update', patch: { prompt: starter.prompt } } })
+    }
+  }
+
   /** After a host restart a task may still say `working` with no turn running. */
   let reconciled = false
   async function reconcileTasks() {
@@ -724,7 +751,7 @@ export async function apply(ctx, config = {}) {
     'PATCH items/:id': async (req, res, [id]) => {
       const body = await readJson(req)
       // An empty due from the page clears the date; a missing one leaves it alone.
-      const item = await tracker.update(id, { title: body.title, due: body.due === null ? '' : body.due, note: body.note, done: body.done })
+      const item = await tracker.update(id, { title: body.title, due: body.due === null ? '' : body.due, note: body.note, done: body.done, critical: body.critical })
       if (item === undefined) return sendJson(res, 404, { error: 'no such item' })
       sendJson(res, 200, { item })
     },
@@ -766,6 +793,10 @@ export async function apply(ctx, config = {}) {
     },
 
     'GET routines': async (_req, res) => {
+      await refreshStarters().catch(error => {
+        startersFresh = false
+        logger.warn(`duet: starter routines not refreshed (${error instanceof Error ? error.message : String(error)})`)
+      })
       sendJson(res, 200, { routines: await routineList() })
     },
 

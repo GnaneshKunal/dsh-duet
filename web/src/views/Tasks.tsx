@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, ArrowUp, CalendarClock, Plus, Check, CircleDot, ListChecks, Mic, Pause, Play, RotateCcw, ShieldQuestion, Sparkles, Trash2, Zap } from 'lucide-react'
+import { ArrowLeft, ArrowUp, CalendarClock, ChevronRight, Plus, Check, CircleDot, ListChecks, Mic, Pause, Play, RotateCcw, ShieldQuestion, Sparkles, Trash2, Zap } from 'lucide-react'
 import { api, type Approval, type Channel, type Routine, type Starter, type Suggestion, type Task, type TrackedItem } from '../api'
 import { SuggestionCard } from '../components/SuggestionCard'
 import { Dots } from '../components/Glyphs'
@@ -64,12 +64,28 @@ function dueLabel(due: string | undefined, now = new Date()): { text: string; to
   return { text: `${dueDay.format(at)}${clock}`, tone: 'later' }
 }
 
-/** Open and due today or earlier: what the Tasks badge counts. */
+/**
+ * Open and pressing: overdue, or critical and due today. These sit under
+ * "Needs you" and are what the Tasks badge counts; the rest of the list waits.
+ */
 export function isDue(item: TrackedItem) {
   if (item.status !== 'open') return false
   const tone = dueLabel(item.due)?.tone
-  return tone === 'late' || tone === 'today'
+  return tone === 'late' || (item.critical && tone === 'today')
 }
+
+/** Which part of "On your plate" an open item belongs to. */
+function bucket(item: TrackedItem, now = new Date()): 'today' | 'week' | 'later' {
+  if (item.due === undefined) return 'later'
+  const at = new Date(item.due.length > 10 ? item.due : `${item.due}T23:59:59`)
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
+  const days = Math.floor((at.getTime() - startOfToday) / DAY)
+  return days <= 0 ? 'today' : days < 7 ? 'week' : 'later'
+}
+
+const BUCKETS = [['today', 'Today'], ['week', 'This week'], ['later', 'Later']] as const
+/** Rows of "Later" shown before the rest folds away. */
+const LATER_SHOWN = 4
 
 function StatusIcon({ status }: { status: Shown }) {
   if (status === 'working') return <span className="task-icon working"><Dots /></span>
@@ -79,7 +95,10 @@ function StatusIcon({ status }: { status: Shown }) {
 }
 
 export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId, rev, channelId, openId, onOpen, onChannel }: Props) {
-  const [scope, setScope] = useState<'today' | 'all'>('today')
+  const [view, setView] = useState<'tasks' | 'routines'>('tasks')
+  const [finishedOpen, setFinishedOpen] = useState(false)
+  const [older, setOlder] = useState(false)
+  const [allLater, setAllLater] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
@@ -102,15 +121,26 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
     )
   }
 
-  // Today: anything still open, plus whatever changed today.
-  const visible = tasks
-    .filter(task => scope === 'all' || task.status !== 'done' || isToday(task.updatedAt))
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+  const byRecent = [...tasks].sort((a, b) => b.updatedAt - a.updatedAt)
+  // Whose move it is decides where a thing sits, not what kind of thing it is.
+  const tasksForYou = byRecent.filter(task => shown(task) === 'needs' || shown(task) === 'review')
+  const tasksRunning = byRecent.filter(task => shown(task) === 'working')
+  const tasksDone = byRecent.filter(task => task.status === 'done' && (older || isToday(task.updatedAt)))
 
-  // Open items by due date, undated last; finished ones only on the day they were done, or under All.
-  const tracked = items
-    .filter(item => item.status === 'open' || scope === 'all' || isToday(item.updatedAt))
-    .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (a.due ?? '9999').localeCompare(b.due ?? '9999') || b.createdAt - a.createdAt)
+  const byDue = (a: TrackedItem, b: TrackedItem) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || b.createdAt - a.createdAt
+  const openItems = items.filter(item => item.status === 'open').sort(byDue)
+  const pressing = openItems.filter(isDue)
+  const plate = openItems.filter(item => !isDue(item))
+  const itemsDone = items
+    .filter(item => item.status === 'done' && (older || Date.now() - (item.closedAt ?? item.updatedAt) < DAY))
+    .sort((a, b) => (b.closedAt ?? b.updatedAt) - (a.closedAt ?? a.updatedAt))
+  const closedByDuet = itemsDone.filter(item => item.closedBy === 'duet').length
+  const hasOlder = tasks.some(task => task.status === 'done' && !isToday(task.updatedAt))
+    || items.some(item => item.status === 'done' && Date.now() - (item.closedAt ?? item.updatedAt) >= DAY)
+
+  const needsYou = suggestions.length + tasksForYou.length + pressing.length
+  const finished = tasksDone.length + itemsDone.length
+  const nothing = needsYou + plate.length + tasksRunning.length + finished === 0 && !hasOlder
 
   async function act(action: () => Promise<unknown>) {
     setError(undefined)
@@ -137,135 +167,186 @@ export function Tasks({ tasks, items, suggestions, channels, approvals, scopeId,
     }
   }
 
+  const taskRow = (task: Task) => {
+    const status = shown(task)
+    const channel = channels.find(c => c.id === task.channelId)
+    return (
+      <li key={task.id}>
+        <button className="task" onClick={() => onOpen(task.id)}>
+          <StatusIcon status={status} />
+          <span className="task-body">
+            <span className="task-title">{task.title}</span>
+            <span className="task-sub">
+              <b data-status={status}>{LABEL[status]}</b>
+              {task.note.length > 0 && status !== 'done' && <> · {task.note}</>}
+              {channel !== undefined && !channel.main && task.note.length === 0 && <> · #{channel.name}</>}
+            </span>
+          </span>
+          <span className="task-time">{ago(task.updatedAt)}</span>
+        </button>
+      </li>
+    )
+  }
+
+  const itemRow = (item: TrackedItem) => {
+    const done = item.status === 'done'
+    const when = done ? undefined : dueLabel(item.due)
+    const channel = channels.find(c => c.id === item.channelId)
+    const handed = item.taskId !== undefined && tasks.some(t => t.id === item.taskId)
+    const from = item.source.length > 0 ? item.source : item.link !== undefined ? 'Source' : ''
+    return (
+      <li key={item.id} className={`routine item${done ? ' is-done' : ''}`}>
+        <button
+          className="item-check"
+          role="checkbox"
+          aria-checked={done}
+          aria-label={done ? `Reopen ${item.title}` : `Mark ${item.title} done`}
+          onClick={() => void act(() => api.updateItem(item.id, { done: !done }))}
+        >
+          {done && <Check size={15} strokeWidth={3} />}
+        </button>
+        <span className="task-body">
+          <span className="task-title">{item.title}</span>
+          <span className="task-sub">
+            {item.critical && !done && <b className="item-critical">Critical · </b>}
+            {when !== undefined && <b data-due={when.tone}>{when.text}</b>}
+            {when === undefined && !done && 'No date'}
+            {done && (item.closedBy === 'duet' ? 'Closed by Duet' : 'Done')}
+            {done && item.closedBy === 'duet' && item.closeNote !== undefined && item.closeNote.length > 0 && <> · {item.closeNote}</>}
+            {from.length > 0 && <> · {item.link !== undefined ? <a href={item.link} target="_blank" rel="noreferrer">{from}</a> : from}</>}
+            {channel !== undefined && !channel.main && scopeId === undefined && <> · #{channel.name}</>}
+            {!done && item.note.length > 0 && <> · {item.note}</>}
+          </span>
+        </span>
+        <span className="routine-actions">
+          {done && item.closedBy === 'duet' && (
+            <button className="mini quiet" onClick={() => void act(() => api.updateItem(item.id, { done: false }))}><RotateCcw size={14} /> Undo</button>
+          )}
+          {!done && (handed ? (
+            <button className="icon-button" aria-label={`Open the task for ${item.title}`} title="Open its task" onClick={() => onOpen(item.taskId)}><ListChecks size={17} /></button>
+          ) : (
+            <button className="icon-button" aria-label={`Have Duet do ${item.title}`} title="Have Duet do it" onClick={() => void act(() => api.itemToTask(item.id))}><Sparkles size={17} /></button>
+          ))}
+          {!(done && item.closedBy === 'duet') && (
+            <button className="icon-button" aria-label={`Remove ${item.title}`} title="Remove" onClick={() => void act(() => api.removeItem(item.id))}><Trash2 size={16} /></button>
+          )}
+        </span>
+      </li>
+    )
+  }
+
   return (
     <>
       <div className="scroll">
         <div className="page">
           <div className="page-head">
             <div className="scopes" role="tablist">
-              <button role="tab" aria-selected={scope === 'today'} onClick={() => setScope('today')}>Today</button>
-              <button role="tab" aria-selected={scope === 'all'} onClick={() => setScope('all')}>All</button>
+              <button role="tab" aria-selected={view === 'tasks'} onClick={() => setView('tasks')}>Tasks</button>
+              <button role="tab" aria-selected={view === 'routines'} onClick={() => setView('routines')}>Routines</button>
             </div>
           </div>
 
-          {suggestions.length > 0 && (
-            <section className="section suggested">
-              <h2>Suggested</h2>
-              {suggestions.map(suggestion => {
-                const from = channels.find(c => c.id === suggestion.channelId)
-                return <SuggestionCard key={suggestion.id} suggestion={suggestion} where={from !== undefined && !from.main && scopeId === undefined ? `#${from.name}` : undefined} onChannel={onChannel} />
-              })}
-            </section>
-          )}
-
-          {tracked.length > 0 && (
-            <section className="section tracked">
-              <h2>Keeping track</h2>
-              <ul className="tasks">
-                {tracked.map(item => {
-                  const done = item.status === 'done'
-                  const when = done ? undefined : dueLabel(item.due)
-                  const channel = channels.find(c => c.id === item.channelId)
-                  const handed = item.taskId !== undefined && tasks.some(t => t.id === item.taskId)
-                  return (
-                    <li key={item.id} className={`routine item${done ? ' is-done' : ''}`}>
-                      <button
-                        className="item-check"
-                        role="checkbox"
-                        aria-checked={done}
-                        aria-label={done ? `Reopen ${item.title}` : `Mark ${item.title} done`}
-                        onClick={() => void act(() => api.updateItem(item.id, { done: !done }))}
-                      >
-                        {done && <Check size={15} strokeWidth={3} />}
-                      </button>
-                      <span className="task-body">
-                        <span className="task-title">{item.title}</span>
-                        <span className="task-sub">
-                          {when !== undefined && <b data-due={when.tone}>{when.text}</b>}
-                          {when === undefined && !done && 'No date'}
-                          {done && 'Done'}
-                          {item.source.length > 0 && <> · {item.source}</>}
-                          {channel !== undefined && !channel.main && scopeId === undefined && <> · #{channel.name}</>}
-                          {item.note.length > 0 && <> · {item.note}</>}
-                        </span>
-                      </span>
-                      <span className="routine-actions">
-                        {!done && (handed ? (
-                          <button className="icon-button" aria-label={`Open the task for ${item.title}`} title="Open its task" onClick={() => onOpen(item.taskId)}><ListChecks size={17} /></button>
-                        ) : (
-                          <button className="icon-button" aria-label={`Have Duet do ${item.title}`} title="Have Duet do it" onClick={() => void act(() => api.itemToTask(item.id))}><Sparkles size={17} /></button>
-                        ))}
-                        <button className="icon-button" aria-label={`Remove ${item.title}`} title="Remove" onClick={() => void act(() => api.removeItem(item.id))}><Trash2 size={16} /></button>
-                      </span>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          )}
-
-          {tracked.length > 0 && visible.length > 0 && <h2 className="section-title">Duet is on it</h2>}
-
-          {visible.length === 0 && (tracked.length > 0 || suggestions.length > 0) ? null : visible.length === 0 ? (
+          {view === 'routines' ? (
+            <Routines channels={channels} rev={rev} scopeId={scopeId} channelId={channelId} />
+          ) : nothing ? (
             <div className="empty compact">
               <ListChecks size={28} strokeWidth={1.6} />
-              <h2>{scope === 'today' ? 'Nothing in progress' : 'No tasks yet'}</h2>
-              <p>{scopeId === undefined ? 'Add a task below. It runs in its own thread, and shows here as working, needing you, or ready for review. Deadlines you mention in chat are kept here too.' : 'No tasks in this channel. Open Everything to see tasks from all channels.'}</p>
+              <h2>Nothing open</h2>
+              <p>{scopeId === undefined ? 'Add a task below and Duet works on it in its own thread. Deadlines you mention in chat, and ones Duet finds in your mail and chat, are kept here too.' : 'Nothing in this channel. Open Everything to see all channels.'}</p>
             </div>
           ) : (
-            <ul className="tasks">
-              {visible.map(task => {
-                const status = shown(task)
-                const channel = channels.find(c => c.id === task.channelId)
-                return (
-                  <li key={task.id}>
-                    <button className="task" onClick={() => onOpen(task.id)}>
-                      <StatusIcon status={status} />
-                      <span className="task-body">
-                        <span className="task-title">{task.title}</span>
-                        <span className="task-sub">
-                          <b data-status={status}>{LABEL[status]}</b>
-                          {task.note.length > 0 && status !== 'done' && <> · {task.note}</>}
-                          {channel !== undefined && !channel.main && task.note.length === 0 && <> · #{channel.name}</>}
-                        </span>
-                      </span>
-                      <span className="task-time">{ago(task.updatedAt)}</span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )}
+            <>
+              {needsYou > 0 && (
+                <section className="section needs-you">
+                  <h2>Needs you</h2>
+                  {suggestions.map(suggestion => {
+                    const from = channels.find(c => c.id === suggestion.channelId)
+                    return <SuggestionCard key={suggestion.id} suggestion={suggestion} where={from !== undefined && !from.main && scopeId === undefined ? `#${from.name}` : undefined} onChannel={onChannel} />
+                  })}
+                  {tasksForYou.length + pressing.length > 0 && (
+                    <ul className="tasks">
+                      {tasksForYou.map(taskRow)}
+                      {pressing.map(itemRow)}
+                    </ul>
+                  )}
+                </section>
+              )}
 
-          <Routines channels={channels} rev={rev} scopeId={scopeId} channelId={channelId} />
+              {plate.length > 0 && (
+                <section className="section">
+                  <h2>On your plate</h2>
+                  {BUCKETS.map(([key, label]) => {
+                    const rows = plate.filter(item => bucket(item) === key)
+                    if (rows.length === 0) return null
+                    const folded = key === 'later' && !allLater && rows.length > LATER_SHOWN + 1
+                    return (
+                      <div key={key} className="plate-group">
+                        <h3>{label}</h3>
+                        <ul className="tasks">{(folded ? rows.slice(0, LATER_SHOWN) : rows).map(itemRow)}</ul>
+                        {folded && <button className="fold" onClick={() => setAllLater(true)}>Show {rows.length - LATER_SHOWN} more</button>}
+                      </div>
+                    )
+                  })}
+                </section>
+              )}
+
+              {tasksRunning.length > 0 && (
+                <section className="section">
+                  <h2>Duet is on it</h2>
+                  <ul className="tasks">{tasksRunning.map(taskRow)}</ul>
+                </section>
+              )}
+
+              {(finished > 0 || hasOlder) && (
+                <section className="section finished">
+                  <button className="fold" aria-expanded={finishedOpen} onClick={() => setFinishedOpen(value => !value)}>
+                    <ChevronRight size={16} className={finishedOpen ? 'turned' : undefined} />
+                    {finished === 0 ? 'Finished earlier' : `Finished${older ? '' : ' today'} · ${finished}`}
+                    {closedByDuet > 0 && ` (${closedByDuet} closed by Duet)`}
+                  </button>
+                  {finishedOpen && (
+                    <>
+                      <ul className="tasks">
+                        {itemsDone.map(itemRow)}
+                        {tasksDone.map(taskRow)}
+                      </ul>
+                      {hasOlder && !older && <button className="fold" onClick={() => setOlder(true)}>Show older</button>}
+                    </>
+                  )}
+                </section>
+              )}
+            </>
+          )}
         </div>
       </div>
 
-      <div className="dock">
-        <form className="composer" onSubmit={add}>
-          <input
-            value={text}
-            placeholder={dictation.state === 'recording' ? 'Listening…' : dictation.state === 'transcribing' ? 'Writing it down…' : 'Add a task…'}
-            aria-label="Add a task"
-            disabled={busy}
-            onChange={event => setText(event.target.value)}
-          />
-          {text.trim().length > 0 ? (
-            <button className="composer-go" type="submit" aria-label="Add task" disabled={busy}><ArrowUp size={22} strokeWidth={2.2} /></button>
-          ) : (
-            <button
-              className={`composer-go${dictation.state === 'recording' ? ' live' : ''}`}
-              type="button"
-              disabled={!dictation.available || dictation.state === 'starting' || dictation.state === 'transcribing'}
-              aria-label={dictation.state === 'recording' ? 'Finish dictation' : 'Dictate a task'}
-              onClick={() => (dictation.state === 'recording' ? dictation.stop() : void dictation.start())}
-            >
-              {dictation.state === 'recording' ? <Check size={22} strokeWidth={2.4} /> : <Mic size={22} strokeWidth={2} />}
-            </button>
-          )}
-        </form>
-        {(error ?? dictation.error) !== undefined && <p className="dock-error" role="alert">{error ?? dictation.error}</p>}
-      </div>
+      {view === 'tasks' && (
+        <div className="dock">
+          <form className="composer" onSubmit={add}>
+            <input
+              value={text}
+              placeholder={dictation.state === 'recording' ? 'Listening…' : dictation.state === 'transcribing' ? 'Writing it down…' : 'Add a task…'}
+              aria-label="Add a task"
+              disabled={busy}
+              onChange={event => setText(event.target.value)}
+            />
+            {text.trim().length > 0 ? (
+              <button className="composer-go" type="submit" aria-label="Add task" disabled={busy}><ArrowUp size={22} strokeWidth={2.2} /></button>
+            ) : (
+              <button
+                className={`composer-go${dictation.state === 'recording' ? ' live' : ''}`}
+                type="button"
+                disabled={!dictation.available || dictation.state === 'starting' || dictation.state === 'transcribing'}
+                aria-label={dictation.state === 'recording' ? 'Finish dictation' : 'Dictate a task'}
+                onClick={() => (dictation.state === 'recording' ? dictation.stop() : void dictation.start())}
+              >
+                {dictation.state === 'recording' ? <Check size={22} strokeWidth={2.4} /> : <Mic size={22} strokeWidth={2} />}
+              </button>
+            )}
+          </form>
+          {(error ?? dictation.error) !== undefined && <p className="dock-error" role="alert">{error ?? dictation.error}</p>}
+        </div>
+      )}
     </>
   )
 }
@@ -380,7 +461,15 @@ function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; 
 
   const routines = scopeId === undefined ? all : all.filter(r => r.channelId === scopeId)
   const offered = starters.filter(s => !s.added)
-  if (routines.length === 0 && offered.length === 0) return null
+  if (routines.length === 0 && offered.length === 0) {
+    return (
+      <div className="empty compact">
+        <CalendarClock size={28} strokeWidth={1.6} />
+        <h2>No routines</h2>
+        <p>A routine is a check Duet runs on a schedule, such as a morning brief. Ask for one in chat.</p>
+      </div>
+    )
+  }
 
   return (
     <section className="section routines">

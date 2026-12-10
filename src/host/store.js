@@ -112,9 +112,9 @@ export class Store {
     return this.state.items.find(i => i.id === id) ?? this.state.items.find(i => i.id.startsWith(id))
   }
 
-  async addItem({ title, due, note = '', source = '', channelId }) {
+  async addItem({ title, due, note = '', source = '', link, critical = false, channelId }) {
     const now = Date.now()
-    const item = { id: randomUUID(), title, due, note, source, channelId, status: 'open', createdAt: now, updatedAt: now }
+    const item = { id: randomUUID(), title, due, note, source, link, critical, channelId, status: 'open', createdAt: now, updatedAt: now }
     this.state.items.push(item)
     await this.save()
     return item
