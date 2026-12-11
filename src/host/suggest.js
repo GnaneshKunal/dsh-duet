@@ -30,13 +30,20 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
   const publicSuggestion = s => ({
     id: s.id, kind: s.kind, title: s.title, why: s.why, channelId: s.channelId, createdAt: s.createdAt,
     due: s.due, source: s.source ?? '', detail: s.detail ?? '', acts: s.acts === true, name: s.name, when: s.when, itemId: s.itemId,
+    time: s.time, days: s.days,
     later: s.status === 'later',
   })
+  // A routine set aside waits among the routine ideas, so it keeps longer than a card in Tasks.
+  const waiting = s => s.status === 'open'
+    || (s.status === 'later' && Date.now() - (s.answeredAt ?? 0) < (s.kind === 'routine' ? REMEMBER_MS : LATER_MS))
   // A close card for an item that was closed or deleted some other way has nothing left to ask.
-  const waiting = s => s.status === 'open' || (s.status === 'later' && Date.now() - (s.answeredAt ?? 0) < LATER_MS)
+  // A routine set aside is not a card any more: it shows under Routines, in the ideas.
   const list = () => store.suggestions
-    .filter(s => waiting(s) && (s.kind !== 'close' || store.item(s.itemId)?.status === 'open'))
+    .filter(s => waiting(s) && (s.kind !== 'close' || store.item(s.itemId)?.status === 'open') && !(s.kind === 'routine' && s.status === 'later'))
     .map(publicSuggestion)
+  /** Routines the person set aside from a card, for the ideas list; one channel's, or all. */
+  const routineIdeas = channelId => store.suggestions
+    .filter(s => s.kind === 'routine' && s.status === 'later' && waiting(s) && (channelId === undefined || s.channelId === channelId))
 
   /** From the agent. Returns the line it reads back. */
   async function offer({ kind, title, why, instructions, acts, due, source, note, link, critical, name: channelName, focus, time, days, channelId }) {
@@ -45,6 +52,25 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
     if (name.length === 0) throw new TrackError('title is required')
     const same = store.suggestions.find(s => s.kind === kind && s.title.toLowerCase() === name.toLowerCase()
       && (s.status === 'open' || Date.now() - (s.answeredAt ?? 0) < REMEMBER_MS))
+    // A routine card not yet answered, or one waiting in the ideas, takes new times and wording in place.
+    if (kind === 'routine' && (same?.status === 'open' || same?.status === 'later')) {
+      const nextTime = time === undefined ? same.time : String(time).trim()
+      const nextDays = days === undefined ? same.days : String(days).trim().toLowerCase()
+      timing({ time: nextTime, days: nextDays, timeZone: timeZone() })
+      same.time = nextTime
+      same.days = nextDays
+      same.when = describeTiming({ time: nextTime, days: nextDays })
+      if (typeof instructions === 'string' && instructions.trim().length > 0) {
+        same.instructions = instructions.trim().slice(0, 4000)
+        same.detail = tidy(same.instructions, 300)
+      }
+      if (typeof why === 'string' && why.trim().length > 0) same.why = tidy(why, 240)
+      await store.save()
+      onChange()
+      return same.status === 'open'
+        ? `Updated the card "${same.title}" in place: ${same.when}. Say so in one short line; nothing is scheduled until they tap Add.`
+        : `Updated "${same.title}" in the routine ideas: ${same.when}. Nothing is scheduled until they add it from Routines.`
+    }
     if (same?.status === 'open') return `This is already shown to the person as a card ("${same.title}"). Do not suggest it again.`
     if (same?.status === 'later') return `The person set "${same.title}" aside for later; it is still on their list. Do not suggest it again and do not do it.`
     if (same?.status === 'dismissed') return `The person dismissed "${same.title}" earlier. Do not suggest it again and do not do it.`
@@ -106,11 +132,15 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
    * go-ahead for exactly what the card said. Later keeps the card in Tasks and
    * says nothing to the agent; it can still be accepted or dismissed from there.
    */
-  async function decide(id, decision, { clientTimeZone } = {}) {
+  async function decide(id, decision, { clientTimeZone, time } = {}) {
     const suggestion = store.suggestion(id)
     if (suggestion === undefined || !waiting(suggestion)) return undefined
     if (decision === 'later') {
       if (suggestion.kind === 'close' || suggestion.status === 'later') return undefined
+      if (suggestion.kind === 'routine' && typeof time === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(time.trim())) {
+        suggestion.time = time.trim()
+        suggestion.when = describeTiming(suggestion)
+      }
       suggestion.status = 'later'
       suggestion.answeredAt = Date.now()
       await store.save()
@@ -146,6 +176,12 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
       return { ok: true, channelId: channel.id }
     }
     if (suggestion.kind === 'routine') {
+      // The person may have picked another time on the card.
+      if (typeof time === 'string' && /^([01]?\d|2[0-3]):[0-5]\d$/.test(time.trim()) && time.trim() !== suggestion.time) {
+        suggestion.time = time.trim()
+        suggestion.when = describeTiming(suggestion)
+        await store.save()
+      }
       await addRoutine({ title: suggestion.title, prompt: suggestion.instructions, time: suggestion.time, days: suggestion.days, channelId: suggestion.channelId, clientTimeZone })
       tellChannel(suggestion.channelId, `The person accepted your suggestion: the routine "${suggestion.title}" is scheduled (${suggestion.when}).`)
       return { ok: true }
@@ -162,5 +198,5 @@ export function createSuggestions({ store, tracker, startTask, createChannel, ad
     return { ok: true, taskId: task.id }
   }
 
-  return { list, offer, askClose, decide }
+  return { list, routineIdeas, offer, askClose, decide }
 }

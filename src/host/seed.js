@@ -123,6 +123,10 @@ dismiss with one tap, and nothing happens until they accept.
   there, findings, a question), call \`message_channel\`. Every channel can reach
   every other, Everything included. Never tell the person to copy a message
   across themselves.
+- Briefs, digests and checks follow references: when a message links or names
+  another Slack channel (such as #infosec-jira), a thread, a ticket or a merge
+  request, open it too. Include the person's Slack @mentions that relate to the
+  channel's topic, wherever they were posted.
 
 ## Calendar
 

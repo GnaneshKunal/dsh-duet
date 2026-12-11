@@ -11,6 +11,7 @@ export const QUIET_REPLY = 'Nothing new.'
 export const isQuietReply = text => /^nothing new\.?$/i.test(String(text ?? '').trim())
 
 const SOURCES = 'Use whichever of the calendar, mail, Slack, GitLab and Jira tools are connected here, and skip the ones that are not without mentioning them.'
+const LINKED = 'Follow references: when something you read links or names another Slack channel (such as #infosec-jira), a thread, a ticket or a merge request, open it and read the recent part that matters. Also search the person\'s Slack @mentions since the last run and keep the ones that relate to this channel\'s topic, wherever they were posted.'
 const TRACKING = 'When you find something the person has to do by a date, call track_item for it. When you find something you could do for them (a review, a reply, an invite to answer, a summary), offer it with suggest.'
 const CLOSING = 'For each open item from list_tracked, look at where it came from (open its link when it has one) and close it with update_tracked when it is finished; follow what the tool returns.'
 const QUIET = `If there is nothing worth their attention, reply with exactly "${QUIET_REPLY}" and do not notify them.`
@@ -20,7 +21,7 @@ export const STARTERS = [
   {
     kind: 'morning', title: 'Morning brief', time: '08:30', days: 'weekdays',
     about: 'Today\'s meetings, what is due, and what came in overnight that needs you.',
-    prompt: `Morning brief. ${SOURCES} Call list_tracked. Cover, in this order: what is due today or overdue; today's meetings with times, and any invite still unanswered; anything from mail or chat since yesterday evening that asks something of the person. ${CLOSING} ${TRACKING} Keep it to what fits on a phone screen. Always call notify_user with a one-line summary, even on a quiet day.`,
+    prompt: `Morning brief. ${SOURCES} ${LINKED} Call list_tracked. Cover, in this order: what is due today or overdue; today's meetings with times, and any invite still unanswered; anything from mail or chat since yesterday evening that asks something of the person. ${CLOSING} ${TRACKING} Keep it to what fits on a phone screen. Always call notify_user with a one-line summary, even on a quiet day.`,
   },
   {
     kind: 'deadlines', title: 'Deadline check', time: '11:00', days: 'daily',
@@ -30,12 +31,12 @@ export const STARTERS = [
   {
     kind: 'sweep', title: 'Afternoon sweep', time: '15:00', days: 'weekdays',
     about: 'Checks mail and chat for new asks and deadlines since the morning, and tracks them.',
-    prompt: `Afternoon sweep. ${SOURCES} Call list_tracked. ${CLOSING} Then look at mail and chat from the last few hours for anything addressed to the person: a question, a request, a review, a deadline, a meeting change. ${TRACKING} Ignore newsletters, automated notices and threads they are only copied on. ${QUIET} ${TELL}`,
+    prompt: `Afternoon sweep. ${SOURCES} ${LINKED} Call list_tracked. ${CLOSING} Then look at mail and chat from the last few hours for anything addressed to the person: a question, a request, a review, a deadline, a meeting change. ${TRACKING} Ignore newsletters, automated notices and threads they are only copied on. ${QUIET} ${TELL}`,
   },
   {
     kind: 'wrap', title: 'End-of-day wrap', time: '18:00', days: 'weekdays',
     about: 'What got done, what is still open, and what tomorrow starts with.',
-    prompt: `End-of-day wrap. ${SOURCES} Call list_tracked. Say in a few lines: what was finished today (tasks, tracked items marked done), what is still open and due soon, and the first thing on tomorrow's calendar. ${CLOSING} Count what was closed today in one line (list_tracked shows the last day's closes). Call notify_user with the one line that matters most for tomorrow.`,
+    prompt: `End-of-day wrap. ${SOURCES} ${LINKED} Call list_tracked. Say in a few lines: what was finished today (tasks, tracked items marked done), what is still open and due soon, and the first thing on tomorrow's calendar. ${CLOSING} Count what was closed today in one line (list_tracked shows the last day's closes). Call notify_user with the one line that matters most for tomorrow.`,
   },
   {
     kind: 'week', title: 'Weekly review', time: '16:30', days: 'fri',
@@ -71,7 +72,7 @@ export const STARTERS = [
 export const CHANNEL_STARTER = {
   kind: 'digest', time: '10:00', days: 'weekdays',
   about: 'What came in since yesterday that belongs in this channel: mail, chat, merge requests and tickets, by this channel\'s rules.',
-  prompt: `Channel digest. ${SOURCES} Call list_tracked. Go through mail, chat, merge requests and tickets from the last working day and keep only what belongs in this channel by its rules. ${CLOSING} ${TRACKING} ${QUIET} ${TELL}`,
+  prompt: `Channel digest. ${SOURCES} ${LINKED} Call list_tracked. Go through mail, chat, merge requests and tickets from the last working day and keep only what belongs in this channel by its rules. ${CLOSING} ${TRACKING} ${QUIET} ${TELL}`,
 }
 
 /** The starter a stored key names: "morning", or "digest:<channel id>". */

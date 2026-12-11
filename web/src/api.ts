@@ -129,6 +129,9 @@ export interface Suggestion {
   name?: string
   /** routine: when it would run, such as "Weekdays at 08:30". */
   when?: string
+  /** routine: clock time, 24-hour, and "weekdays", "daily" or day names. */
+  time?: string
+  days?: string
   channelId?: string
   createdAt: number
   due?: string
@@ -174,6 +177,9 @@ export interface Starter {
   days: string
   /** Already scheduled. */
   added: boolean
+  /** Offered in a chat and kept for later; kind is "idea:<suggestion id>". */
+  fromChat?: boolean
+  channelId?: string
 }
 
 export interface ThreadRef { kind: 'task' | 'channel'; id: string; title: string }
@@ -304,8 +310,8 @@ export const api = {
   removeItem: (id: string) => request<{ ok: true }>('DELETE', `items/${id}`, {}),
   /** Hand a tracked item to the agent as a task. */
   itemToTask: (id: string) => request<{ task: Task }>('POST', `items/${id}/task`, { timeZone }),
-  decideSuggestion: (id: string, decision: 'accept' | 'dismiss' | 'later') =>
-    request<{ ok: true; taskId?: string; itemId?: string; channelId?: string }>('POST', `suggestions/${id}`, { decision, timeZone }),
+  decideSuggestion: (id: string, decision: 'accept' | 'dismiss' | 'later', time?: string) =>
+    request<{ ok: true; taskId?: string; itemId?: string; channelId?: string }>('POST', `suggestions/${id}`, { decision, timeZone, time }),
   routines: () => request<{ routines: Routine[] }>('GET', 'routines'),
   starters: (channelId?: string) => request<{ starters: Starter[] }>('GET', `routines/starters${channelId !== undefined ? `?channel=${encodeURIComponent(channelId)}` : ''}`),
   addStarter: (kind: string, time: string, channelId?: string) => request<{ routines: Routine[] }>('POST', 'routines/starters', { kind, time, channelId, timeZone }),

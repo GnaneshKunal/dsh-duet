@@ -872,3 +872,7 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .handoff { align-self: stretch; padding: 10px 14px; border: 1px dashed var(--line, rgba(127,127,127,0.3)); border-radius: 14px; color: var(--ink); font-size: 14px; }
 .handoff-from { display: inline-flex; align-items: center; gap: 3px; margin-bottom: 4px; color: var(--blue); font-size: 12px; font-weight: 650; }
 .handoff p:last-child { margin-bottom: 0; }
+.idea-from { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); font-size: 11.5px; font-weight: 600; vertical-align: 2px; white-space: nowrap; }
+.offer-time { overflow: visible; white-space: normal; }
+.offer-when { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.routine.starter .routine-actions { align-self: flex-start; }

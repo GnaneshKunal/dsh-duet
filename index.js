@@ -667,6 +667,8 @@ export async function apply(ctx, config = {}) {
    * person and is left alone.
    */
   let startersFresh = false
+  /** Kind prefix of a routine idea that came from a chat card. */
+  const IDEA = 'idea:'
   async function refreshStarters() {
     if (startersFresh) return
     startersFresh = true
@@ -955,7 +957,10 @@ export async function apply(ctx, config = {}) {
     'POST suggestions/:id': async (req, res, [id]) => {
       const body = await readJson(req)
       if (!['accept', 'dismiss', 'later'].includes(body.decision)) return sendJson(res, 400, { error: 'decision must be accept, dismiss or later' })
-      const result = await suggestions.decide(id, body.decision, { clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined })
+      const result = await suggestions.decide(id, body.decision, {
+        clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+        time: typeof body.time === 'string' ? body.time : undefined,
+      })
       if (result === undefined) return sendJson(res, 404, { error: 'this suggestion is no longer waiting' })
       sendJson(res, 200, result)
     },
@@ -977,13 +982,27 @@ export async function apply(ctx, config = {}) {
       const own = channel !== undefined && !channel.main
         ? [{ ...CHANNEL_STARTER, kind: `${CHANNEL_STARTER.kind}:${channel.id}`, title: `#${channel.name} digest` }]
         : []
+      // Routines the agent offered in chat and the person kept for later come first: they were made for them.
+      const fromChat = suggestions.routineIdeas(own.length > 0 ? channel.id : undefined).map(s => ({
+        kind: `${IDEA}${s.id}`, title: s.title, about: s.why.length > 0 ? s.why : s.detail ?? '', time: s.time, days: s.days, added: false, fromChat: true,
+        channelId: s.channelId,
+      }))
       sendJson(res, 200, {
-        starters: [...own, ...STARTERS].map(({ kind, title, about, time, days }) => ({ kind, title, about, time, days, added: live.has(added[kind]) })),
+        starters: [...fromChat, ...[...own, ...STARTERS].map(({ kind, title, about, time, days }) => ({ kind, title, about, time, days, added: live.has(added[kind]) }))],
       })
     },
 
     'POST routines/starters': async (req, res) => {
       const body = await readJson(req)
+      // An idea kept from a chat card: adding it is accepting that card, in its own channel.
+      if (typeof body.kind === 'string' && body.kind.startsWith(IDEA)) {
+        const result = await suggestions.decide(body.kind.slice(IDEA.length), 'accept', {
+          clientTimeZone: typeof body.timeZone === 'string' ? body.timeZone : undefined,
+          time: typeof body.time === 'string' ? body.time : undefined,
+        })
+        if (result === undefined) return sendJson(res, 404, { error: 'that idea is no longer there' })
+        return sendJson(res, 201, { routines: await routineList() })
+      }
       const starter = starterOf(body.kind ?? '')
       if (starter === undefined) return sendJson(res, 404, { error: 'no such routine' })
       // A channel digest belongs to the channel its key names, wherever it was added from.

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CalendarClock, CircleCheck, Hash, ListPlus, Sparkles, X } from 'lucide-react'
 import { api, type Suggestion } from '../api'
 import { haptic } from '../native'
+import { daysLabel } from '../timing'
 
 const dueFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 
@@ -25,6 +26,10 @@ export function SuggestionCard({ suggestion, where, onChannel, compact = false }
   const [busy, setBusy] = useState<'accept' | 'dismiss' | 'later'>()
   const [armed, setArmed] = useState(false)
   const [error, setError] = useState<string>()
+  /** A routine's time as the person set it on the card; the agent's until they change it. */
+  const [time, setTime] = useState(suggestion.time ?? '')
+  // The agent may move the time in place when asked in chat.
+  useEffect(() => { if (suggestion.time !== undefined) setTime(suggestion.time) }, [suggestion.time])
 
   // The confirm step does not wait forever: an old armed card is one stray tap from acting.
   useEffect(() => {
@@ -39,7 +44,7 @@ export function SuggestionCard({ suggestion, where, onChannel, compact = false }
     setBusy(decision)
     setError(undefined)
     try {
-      const result = await api.decideSuggestion(suggestion.id, decision)
+      const result = await api.decideSuggestion(suggestion.id, decision, suggestion.kind === 'routine' && time.length > 0 ? time : undefined)
       if (result.channelId !== undefined) onChannel?.(result.channelId)
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
@@ -65,8 +70,13 @@ export function SuggestionCard({ suggestion, where, onChannel, compact = false }
             <X size={17} />
           </button>
           {suggestion.later !== true && (
-            <button className="button quiet" disabled={busy !== undefined} title="Keep it in Tasks for later" onClick={() => void decide('later')}>
-              {busy === 'later' ? 'Saving…' : 'Later'}
+            <button
+              className="button quiet"
+              disabled={busy !== undefined}
+              data-tip={suggestion.kind === 'routine' ? 'Keep it in Routines, under Ideas to add, to add another day' : 'Keep it in Tasks for later'}
+              onClick={() => void decide('later')}
+            >
+              {busy === 'later' ? 'Saving…' : suggestion.kind === 'routine' ? 'Not now' : 'Later'}
             </button>
           )}
         </>
@@ -77,9 +87,24 @@ export function SuggestionCard({ suggestion, where, onChannel, compact = false }
     </div>
   )
 
+  // A routine's days, and a time the person can change before adding it.
+  const when = suggestion.kind === 'routine' && suggestion.time !== undefined ? (
+    <span className="offer-when">
+      {daysLabel(suggestion.days)} at{' '}
+      <input
+        className="starter-time"
+        type="time"
+        value={time}
+        aria-label={`Time for ${title}`}
+        data-tip="Pick another time here, or ask in the chat"
+        onChange={event => setTime(event.target.value)}
+      />
+    </span>
+  ) : undefined
+
   if (compact) {
     // What may be cut off at the end of the line is the reason, not the warning.
-    const line = [doing && suggestion.acts ? 'Acts in your name' : undefined, suggestion.kind === 'routine' ? suggestion.when : undefined, suggestion.why]
+    const line = [doing && suggestion.acts ? 'Acts in your name' : undefined, suggestion.kind === 'routine' && when === undefined ? suggestion.when : undefined, suggestion.why]
       .filter(part => part !== undefined && part.length > 0).join(' · ')
     return (
       <div className="card offer" role="group" aria-label={HEAD[suggestion.kind]}>
@@ -89,6 +114,7 @@ export function SuggestionCard({ suggestion, where, onChannel, compact = false }
           {armed
             ? <p className="offer-why acts">This acts in your name. Tap again to go ahead.</p>
             : line.length > 0 && <p className="offer-why" title={line}>{line}</p>}
+          {!armed && when !== undefined && <p className="offer-why offer-time">{when}</p>}
         </div>
         {buttons}
         {error !== undefined && <p className="approval-error" role="alert">{error}</p>}
@@ -104,7 +130,7 @@ export function SuggestionCard({ suggestion, where, onChannel, compact = false }
         {where !== undefined && <span className="suggestion-where">{where}</span>}
       </div>
       <p className="suggestion-title">{title}</p>
-      {suggestion.kind === 'routine' && <p className="approval-reason">{suggestion.when}</p>}
+      {suggestion.kind === 'routine' && <p className="approval-reason">{when ?? suggestion.when}</p>}
       {suggestion.why.length > 0 && <p className="approval-reason">{suggestion.why}</p>}
       {suggestion.kind === 'channel' && suggestion.detail.length > 0 && <p className="approval-reason">Only for: {suggestion.detail}</p>}
       {tracking && (due !== undefined || suggestion.source.length > 0) && (

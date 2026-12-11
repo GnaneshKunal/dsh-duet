@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowUp, CalendarClock, ChevronRight, Plus, Check, CircleDot, ListChecks, Mic, Pause, Play, RotateCcw, ShieldQuestion, Sparkles, Trash2, Zap } from 'lucide-react'
 import { api, type Approval, type Channel, type Routine, type Starter, type Suggestion, type Task, type TrackedItem } from '../api'
 import { SuggestionCard } from '../components/SuggestionCard'
+import { daysLabel } from '../timing'
 import { Dots } from '../components/Glyphs'
 import { Chat } from './Chat'
 import { useBack } from '../touch'
@@ -447,10 +448,6 @@ const nextFormat = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: '
 /** Schedules the agent set up through dsh's scheduler, for example a morning brief. */
 /** How many routine ideas show before "more ideas". */
 const IDEAS = 3
-const DAY_PLURAL: Record<string, string> = { mon: 'Mondays', tue: 'Tuesdays', wed: 'Wednesdays', thu: 'Thursdays', fri: 'Fridays', sat: 'Saturdays', sun: 'Sundays' }
-const daysLabel = (days: string) => (days === 'weekdays' ? 'Weekdays' : days === 'daily' ? 'Every day'
-  : days.split(/[\s,]+/).filter(Boolean).map(day => DAY_PLURAL[day.slice(0, 3)] ?? day).join(', '))
-
 function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; rev: number; scopeId?: string; channelId?: string }) {
   const [all, setRoutines] = useState<Routine[]>([])
   const [starters, setStarters] = useState<Starter[]>([])
@@ -490,7 +487,20 @@ function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; 
     setError(undefined)
     try {
       setRoutines((await api.addStarter(starter.kind, times[starter.kind] ?? starter.time, channelId)).routines)
-      setStarters(current => current.map(s => (s.kind === starter.kind ? { ...s, added: true } : s)))
+      setStarters(current => (starter.fromChat === true ? current.filter(s => s.kind !== starter.kind) : current.map(s => (s.kind === starter.kind ? { ...s, added: true } : s))))
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  async function drop(starter: Starter) {
+    setBusy(starter.kind)
+    setError(undefined)
+    try {
+      await api.decideSuggestion(starter.kind.slice('idea:'.length), 'dismiss')
+      setStarters(current => current.filter(s => s.kind !== starter.kind))
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : String(failure))
     } finally {
@@ -546,8 +556,11 @@ function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; 
               <li key={starter.kind} className="routine starter">
                 <span className="task-icon done"><CalendarClock size={22} strokeWidth={1.8} /></span>
                 <span className="task-body">
-                  <span className="task-title">{starter.title}</span>
-                  <span className="starter-about">{starter.about}</span>
+                  <span className="task-title">
+                    {starter.title}
+                    {starter.fromChat === true && <span className="idea-from" data-tip="Duet offered this in a chat and you kept it for later">From chat{scopeId === undefined && starter.channelId !== undefined && channels.find(c => c.id === starter.channelId && !c.main) !== undefined ? ` · #${channels.find(c => c.id === starter.channelId)!.name}` : ''}</span>}
+                  </span>
+                  {starter.about.length > 0 && <span className="starter-about">{starter.about}</span>}
                   <span className="task-sub">
                     {daysLabel(starter.days)} at{' '}
                     <input
@@ -559,7 +572,12 @@ function Routines({ channels, rev, scopeId, channelId }: { channels: Channel[]; 
                     />
                   </span>
                 </span>
-                <button className="mini quiet" disabled={busy === starter.kind} onClick={() => void add(starter)}><Plus size={14} /> Add</button>
+                <span className="routine-actions">
+                  {starter.fromChat === true && (
+                    <button className="icon-button" disabled={busy === starter.kind} aria-label={`Drop ${starter.title}`} data-tip="Drop this idea; Duet will not offer it again" onClick={() => void drop(starter)}><Trash2 size={16} /></button>
+                  )}
+                  <button className="mini quiet" disabled={busy === starter.kind} onClick={() => void add(starter)}><Plus size={14} /> Add</button>
+                </span>
               </li>
             ))}
           </ul>
