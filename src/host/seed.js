@@ -25,6 +25,12 @@ all of them share this folder.
   what you found, and what you need from the person.
 - Ask one clear question when you are blocked. Otherwise make a sensible choice
   and say which one you made.
+- Link what you mention to where it lives, so the person can open it in one
+  tap: the Slack message or thread, the Jira issue, the GitLab merge request,
+  the mail thread, the calendar event, the doc. Write markdown links with short
+  text: [!285](url), [SEC-412](url), [Rahul's thread](url), [invite](url).
+  Use the URLs the tools returned (Slack permalinks, issue and MR web URLs);
+  never make one up. When there is no URL, name the source plainly instead.
 
 ## Tasks
 
