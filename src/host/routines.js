@@ -12,8 +12,6 @@ export const isQuietReply = text => /^nothing new\.?$/i.test(String(text ?? '').
 
 const SOURCES = 'Use whichever of the calendar, mail, Slack, GitLab and Jira tools are connected here, and skip the ones that are not without mentioning them.'
 const LINKED = 'Follow references: when something you read links or names another Slack channel (such as #infosec-jira), a thread, a ticket or a merge request, open it and read the recent part that matters. Also search the person\'s Slack @mentions since the last run and keep the ones that relate to this channel\'s topic, wherever they were posted.'
-/** So a routine's reply reads as one in the chat; a quiet run stays only "Nothing new." */
-const HEADLINE = (name) => `Begin your reply with the line "### ⏰ ${name} · " followed by today's weekday, day and month (for example "Thu 11 Dec"), then the content; not when replying "${QUIET_REPLY}".`
 const TRACKING = 'When you find something the person has to do by a date, call track_item for it. When you find something you could do for them (a review, a reply, an invite to answer, a summary), offer it with suggest.'
 const CLOSING = 'For each open item from list_tracked, look at where it came from (open its link when it has one) and close it with update_tracked when it is finished; follow what the tool returns.'
 const QUIET = `If there is nothing worth their attention, reply with exactly "${QUIET_REPLY}" and do not notify them.`
@@ -23,47 +21,47 @@ export const STARTERS = [
   {
     kind: 'morning', title: 'Morning brief', time: '08:30', days: 'weekdays',
     about: 'Today\'s meetings, what is due, and what came in overnight that needs you.',
-    prompt: `Morning brief. ${HEADLINE('Morning brief')} ${SOURCES} ${LINKED} Call list_tracked. Cover, in this order: what is due today or overdue; today's meetings with times, and any invite still unanswered; anything from mail or chat since yesterday evening that asks something of the person. ${CLOSING} ${TRACKING} Keep it to what fits on a phone screen. Always call notify_user with a one-line summary, even on a quiet day.`,
+    prompt: `Morning brief. ${SOURCES} ${LINKED} Call list_tracked. Cover, in this order: what is due today or overdue; today's meetings with times, and any invite still unanswered; anything from mail or chat since yesterday evening that asks something of the person. ${CLOSING} ${TRACKING} Keep it to what fits on a phone screen. Always call notify_user with a one-line summary, even on a quiet day.`,
   },
   {
     kind: 'deadlines', title: 'Deadline check', time: '11:00', days: 'daily',
     about: 'Looks at what you are tracking and speaks up only when something is due soon or overdue.',
-    prompt: `Deadline check. ${HEADLINE('Deadline check')} Call list_tracked. Pick out items that are overdue, due today or due tomorrow. For those, open the link when there is one and close with update_tracked what is already finished. For each one still open, say what it is and when, and offer with suggest to do it when you could. ${QUIET} ${TELL}`,
+    prompt: `Deadline check. Call list_tracked. Pick out items that are overdue, due today or due tomorrow. For those, open the link when there is one and close with update_tracked what is already finished. For each one still open, say what it is and when, and offer with suggest to do it when you could. ${QUIET} ${TELL}`,
   },
   {
     kind: 'sweep', title: 'Afternoon sweep', time: '15:00', days: 'weekdays',
     about: 'Checks mail and chat for new asks and deadlines since the morning, and tracks them.',
-    prompt: `Afternoon sweep. ${HEADLINE('Afternoon sweep')} ${SOURCES} ${LINKED} Call list_tracked. ${CLOSING} Then look at mail and chat from the last few hours for anything addressed to the person: a question, a request, a review, a deadline, a meeting change. ${TRACKING} Ignore newsletters, automated notices and threads they are only copied on. ${QUIET} ${TELL}`,
+    prompt: `Afternoon sweep. ${SOURCES} ${LINKED} Call list_tracked. ${CLOSING} Then look at mail and chat from the last few hours for anything addressed to the person: a question, a request, a review, a deadline, a meeting change. ${TRACKING} Ignore newsletters, automated notices and threads they are only copied on. ${QUIET} ${TELL}`,
   },
   {
     kind: 'wrap', title: 'End-of-day wrap', time: '18:00', days: 'weekdays',
     about: 'What got done, what is still open, and what tomorrow starts with.',
-    prompt: `End-of-day wrap. ${HEADLINE('End-of-day wrap')} ${SOURCES} ${LINKED} Call list_tracked. Say in a few lines: what was finished today (tasks, tracked items marked done), what is still open and due soon, and the first thing on tomorrow's calendar. ${CLOSING} Count what was closed today in one line (list_tracked shows the last day's closes). Call notify_user with the one line that matters most for tomorrow.`,
+    prompt: `End-of-day wrap. ${SOURCES} ${LINKED} Call list_tracked. Say in a few lines: what was finished today (tasks, tracked items marked done), what is still open and due soon, and the first thing on tomorrow's calendar. ${CLOSING} Count what was closed today in one line (list_tracked shows the last day's closes). Call notify_user with the one line that matters most for tomorrow.`,
   },
   {
     kind: 'week', title: 'Weekly review', time: '16:30', days: 'fri',
     about: 'Friday look back and ahead: what slipped, what is due next week.',
-    prompt: `Weekly review. ${HEADLINE('Weekly review')} ${SOURCES} Call list_tracked. ${CLOSING} Cover: what slipped this week and is still open; what is due next week; next week's heavy days on the calendar. Suggest one thing to drop or hand off if the list is long. Call notify_user with a one-line summary.`,
+    prompt: `Weekly review. ${SOURCES} Call list_tracked. ${CLOSING} Cover: what slipped this week and is still open; what is due next week; next week's heavy days on the calendar. Suggest one thing to drop or hand off if the list is long. Call notify_user with a one-line summary.`,
   },
   {
     kind: 'reviews', title: 'Review queue', time: '10:30', days: 'weekdays',
     about: 'Merge requests and tickets waiting on you, oldest first, so nobody is blocked on your review.',
-    prompt: `Review queue. ${HEADLINE('Review queue')} ${SOURCES} Find merge requests or pull requests where the person is a reviewer or assignee and has not approved or commented since the last push, and tickets assigned to them that have not moved in three days or more. List them oldest first with how long each has waited. Offer with suggest to summarise any large one. Do not approve, comment or change anything. ${QUIET} ${TELL}`,
+    prompt: `Review queue. ${SOURCES} Find merge requests or pull requests where the person is a reviewer or assignee and has not approved or commented since the last push, and tickets assigned to them that have not moved in three days or more. List them oldest first with how long each has waited. Offer with suggest to summarise any large one. Do not approve, comment or change anything. ${QUIET} ${TELL}`,
   },
   {
     kind: 'followups', title: 'Waiting on others', time: '12:30', days: 'weekdays',
     about: 'Things you asked of people that got no answer in two days, with a nudge drafted for each.',
-    prompt: `Waiting on others. ${HEADLINE('Waiting on others')} ${SOURCES} Look at mail and chat the person sent in the last week that asked someone else for something (an answer, a file, a review, a date) and got no reply for two working days or more. For each, say who, what and since when, and offer with suggest to draft a short nudge. Never send anything. ${QUIET} ${TELL}`,
+    prompt: `Waiting on others. ${SOURCES} Look at mail and chat the person sent in the last week that asked someone else for something (an answer, a file, a review, a date) and got no reply for two working days or more. For each, say who, what and since when, and offer with suggest to draft a short nudge. Never send anything. ${QUIET} ${TELL}`,
   },
   {
     kind: 'prep', title: 'Prep for tomorrow', time: '17:30', days: 'weekdays',
     about: 'For tomorrow\'s meetings that matter, the threads, docs and open questions to read first.',
-    prompt: `Prep for tomorrow. ${HEADLINE('Prep for tomorrow')} ${SOURCES} Read tomorrow's calendar. Skip focus time, declined events and routine standups. For each remaining meeting, find the mail threads, chat, docs and tickets it is about, and give two or three lines: what it is for, what is open, what the person should have ready. ${TRACKING} ${QUIET} ${TELL}`,
+    prompt: `Prep for tomorrow. ${SOURCES} Read tomorrow's calendar. Skip focus time, declined events and routine standups. For each remaining meeting, find the mail threads, chat, docs and tickets it is about, and give two or three lines: what it is for, what is open, what the person should have ready. ${TRACKING} ${QUIET} ${TELL}`,
   },
   {
     kind: 'monday', title: 'Monday plan', time: '09:00', days: 'mon',
     about: 'The week ahead: busy days, what is due, and the three things worth doing first.',
-    prompt: `Monday plan. ${HEADLINE('Monday plan')} ${SOURCES} Call list_tracked. ${CLOSING} Cover: this week's calendar, naming the heavy days; what is due this week; then pick the three things most worth doing first, and say why in a few words. Call notify_user with the three.`,
+    prompt: `Monday plan. ${SOURCES} Call list_tracked. ${CLOSING} Cover: this week's calendar, naming the heavy days; what is due this week; then pick the three things most worth doing first, and say why in a few words. Call notify_user with the three.`,
   },
 ]
 
@@ -74,7 +72,7 @@ export const STARTERS = [
 export const CHANNEL_STARTER = {
   kind: 'digest', time: '10:00', days: 'weekdays',
   about: 'What came in since yesterday that belongs in this channel: mail, chat, merge requests and tickets, by this channel\'s rules.',
-  prompt: `Channel digest. ${HEADLINE('Channel digest')} ${SOURCES} ${LINKED} Call list_tracked. Go through mail, chat, merge requests and tickets from the last working day and keep only what belongs in this channel by its rules. ${CLOSING} ${TRACKING} ${QUIET} ${TELL}`,
+  prompt: `Channel digest. ${SOURCES} ${LINKED} Call list_tracked. Go through mail, chat, merge requests and tickets from the last working day and keep only what belongs in this channel by its rules. ${CLOSING} ${TRACKING} ${QUIET} ${TELL}`,
 }
 
 /** The starter a stored key names: "morning", or "digest:<channel id>". */
@@ -98,6 +96,22 @@ export function timing({ time, days, timeZone }) {
     : [...new Set(wanted.split(/[\s,]+/).filter(Boolean).map(day => DAY_NUMBERS[day.slice(0, 3)]))].sort()
   if (weekdays.length === 0 || weekdays.some(day => day === undefined)) throw new TrackError('days must be "weekdays", "daily", or day names like "mon,thu"')
   return weekdays.length === 7 ? { kind: 'daily', daily: { time: at, time_zone: zone } } : { kind: 'weekly', weekly: { time: at, time_zone: zone, weekdays } }
+}
+
+/**
+ * A dsh schedule entry's timing as a row says it: "Weekdays at 08:30".
+ * Takes the entry (flat: kind, time, weekdays) or a nested timing.
+ */
+export function describeEntryTiming(entry) {
+  const value = entry?.timing ?? entry
+  const inner = value?.daily ?? value?.weekly ?? value
+  const time = typeof inner?.time === 'string' ? inner.time.slice(0, 5) : undefined
+  if (time === undefined) return undefined
+  if (value.kind === 'daily') return `Every day at ${time}`
+  if (value.kind !== 'weekly') return undefined
+  const days = Array.isArray(inner.weekdays) ? inner.weekdays : []
+  if (days.length === 5 && [1, 2, 3, 4, 5].every(d => days.includes(d))) return `Weekdays at ${time}`
+  return `${days.map(d => DAY_NAMES[d] ?? d).join(', ')} at ${time}`
 }
 
 const DAY_NAMES = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']

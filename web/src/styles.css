@@ -876,3 +876,9 @@ button.channel-chip { display: inline-flex; align-items: center; gap: 6px; }
 .offer-time { overflow: visible; white-space: normal; }
 .offer-when { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .routine.starter .routine-actions { align-self: flex-start; }
+/* Where a routine's reply starts in the chat. */
+.routine-run { align-self: stretch; display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 8px 10px 8px 8px; border-radius: 12px; background: color-mix(in srgb, var(--blue) 9%, transparent); border: 1px solid color-mix(in srgb, var(--blue) 22%, transparent); }
+.routine-run-icon { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 9px; background: color-mix(in srgb, var(--blue) 18%, transparent); color: var(--blue); }
+.routine-run-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.routine-run-text b { font-size: 14.5px; font-weight: 650; }
+.routine-run-text span { color: var(--soft); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

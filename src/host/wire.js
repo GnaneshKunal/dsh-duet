@@ -171,11 +171,18 @@ export const textOf = content => (Array.isArray(content) ? content : [])
   .join('\n\n')
 
 /** Compact one durable event, or return undefined to drop it. */
-function compactEvent(event) {
+function compactEvent(event, routineOf) {
   const { type, seq, time, data } = event
   const base = { type, seq, time }
   switch (type) {
     case 'user/message': {
+      // A routine's instruction: the page shows which routine ran, not the instruction.
+      if (data?.source?.kind === 'schedule') {
+        const text = textOf(data.content)
+        const routine = routineOf?.(text)
+        const lead = /^([^.\n]{2,40})\./.exec(text.trim())?.[1]
+        return { type: 'routine/run', seq, time, id: data.id, title: routine?.title ?? lead ?? 'Routine', when: routine?.when, routineId: routine?.id }
+      }
       // Only what the person typed; injected context shares this event type.
       if (data?.source?.kind !== 'user') return undefined
       const text = stripRules(textOf(data.content))
@@ -211,7 +218,11 @@ function compactEvent(event) {
 }
 
 /** Compact one follow frame, or return undefined to drop it. */
-export function compactFrame(frame) {
+/**
+ * `routineOf(text)` names the routine whose instruction this is, when the
+ * host knows it: { id, title, when }.
+ */
+export function compactFrame(frame, routineOf) {
   if (frame === null || typeof frame !== 'object') return undefined
   switch (frame.type) {
     case 'snapshot': {
@@ -222,13 +233,13 @@ export function compactFrame(frame) {
         cursor: frame.cursor,
         hasMore: frame.hasMore === true,
         title: frame.projections?.values?.title,
-        events: (frame.records ?? []).map(r => (r?.type === 'event' ? compactEvent(r.event) : undefined)).filter(Boolean),
+        events: (frame.records ?? []).map(r => (r?.type === 'event' ? compactEvent(r.event, routineOf) : undefined)).filter(Boolean),
         // Text already streamed by an attempt that is still running.
         live: active === undefined ? undefined : { attemptId: active.attemptId, text: streamedText(active.stream) },
       }
     }
     case 'event': {
-      const event = compactEvent(frame.event)
+      const event = compactEvent(frame.event, routineOf)
       return event === undefined ? undefined : { type: 'event', event }
     }
     case 'assistant-stream': {

@@ -31,6 +31,7 @@ export interface Bootstrap {
 
 export type WireEvent =
   | { type: 'user/message'; seq: number; time: number; id: string; rpcId?: string; text: string; from?: string }
+  | { type: 'routine/run'; seq: number; time: number; id: string; title: string; when?: string; routineId?: string }
   | { type: 'assistant/message'; seq: number; time: number; turn: number; step: number; text: string }
   | { type: 'tool/call'; seq: number; time: number; turn: number; callId: string; name: string; label: string; done?: boolean; failed?: boolean }
   | { type: 'tool/result'; seq: number; time: number; turn: number; callId: string; failed: boolean }

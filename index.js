@@ -31,7 +31,7 @@ import { registerTaskTool } from './src/host/tasktool.js'
 import { createTracker } from './src/host/track.js'
 import { createSuggestions } from './src/host/suggest.js'
 import { createSchedule } from './src/host/schedule.js'
-import { CHANNEL_STARTER, STARTERS, isQuietReply, starterOf, timing } from './src/host/routines.js'
+import { CHANNEL_STARTER, STARTERS, describeEntryTiming, isQuietReply, starterOf, timing } from './src/host/routines.js'
 import { HANDOFF, RULES_END, RULES_START, TASK_UPDATE, changeOf, clip, compactFrame, textOf, toolLabel } from './src/host/wire.js'
 
 export const name = 'duet'
@@ -654,6 +654,7 @@ export async function apply(ctx, config = {}) {
         title: entry.title,
         prompt: entry.prompt,
         status: entry.status,
+        when: describeEntryTiming(entry),
         nextAt: entry.status === 'active' ? entry.scheduledAt : undefined,
         lastAt: entry.lastDelivery?.deliveredAt,
         ...owner,
@@ -754,8 +755,15 @@ export async function apply(ctx, config = {}) {
         try {
           // `?raw=1` passes dsh's frames through untouched, for development.
           const raw = new URL(req.url, 'http://duet.invalid').searchParams.get('raw') === '1'
+          // Which routine a scheduled instruction came from, by its prompt; looked up again when one is new.
+          let routines = kind === 'channels' ? await routineList().catch(() => []) : []
+          const routineOf = text => {
+            const found = routines.find(r => typeof r.prompt === 'string' && r.prompt.length > 0 && (text === r.prompt || text.includes(r.prompt.slice(0, 160))))
+            if (found === undefined && kind === 'channels') void routineList().then(list => { routines = list }).catch(() => {})
+            return found === undefined ? undefined : { id: found.id, title: found.title, when: found.when }
+          }
           await host.follow(thread.sessionId, sse.signal, frame => {
-            const compact = raw ? frame : compactFrame(frame)
+            const compact = raw ? frame : compactFrame(frame, routineOf)
             if (compact !== undefined) sse.send('frame', compact)
           }, { maxMessages: 60 })
         } catch (error) {

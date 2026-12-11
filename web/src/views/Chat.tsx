@@ -1,6 +1,6 @@
 import { haptic } from '../native'
 import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Check, ChevronRight, Hash, ListChecks, ShieldQuestion, Sparkles, X } from 'lucide-react'
+import { CalendarClock, Check, ChevronRight, Hash, ListChecks, ShieldQuestion, Sparkles, X } from 'lucide-react'
 import { FileText } from 'lucide-react'
 import { api, type Approval, type Suggestion, type Task, type ThreadKind } from '../api'
 import { SuggestionCard } from '../components/SuggestionCard'
@@ -21,7 +21,7 @@ const RUN_GAP = 5 * 60_000
 /** Whether a message ends its run: the other side speaks next, a while passes, or nothing follows. */
 function endsRun(items: Item[], index: number) {
   const item = items[index]
-  if (item.kind === 'steps' || ('pending' in item && item.pending === true)) return false
+  if (item.kind === 'steps' || item.kind === 'routine' || ('pending' in item && item.pending === true)) return false
   const next = items.slice(index + 1).find(other => other.kind !== 'steps')
   return next === undefined || next.kind !== item.kind || ('time' in next && next.time - item.time > RUN_GAP)
 }
@@ -249,6 +249,7 @@ function TaskChange({ task, onOpen }: { task: Task; onOpen?: (id: string) => voi
 
 function Row({ item }: { item: Item }) {
   if (item.kind === 'steps') return <Steps steps={item.steps} />
+  if (item.kind === 'routine') return <RoutineRun item={item} />
   if (item.kind === 'user' && item.from !== undefined) {
     return (
       <div className="handoff" data-tip={`${item.from} asked this channel for this; the reply below is this channel's answer`}>
@@ -275,6 +276,39 @@ function Row({ item }: { item: Item }) {
     )
   }
   return <div className="bubble assistant"><Prose text={withoutVoiceTags(item.text)} /></div>
+}
+
+/** Where a routine's reply starts: which routine ran, when it runs, and a way to run it again. */
+function RoutineRun({ item }: { item: Extract<Item, { kind: 'routine' }> }) {
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'failed'>('idle')
+  async function again() {
+    if (item.routineId === undefined) return
+    setState('busy')
+    try {
+      await api.routineAction(item.routineId, 'run')
+      setState('sent')
+    } catch {
+      setState('failed')
+    }
+  }
+  return (
+    <div className="routine-run" role="note">
+      <span className="routine-run-icon"><CalendarClock size={16} strokeWidth={2} /></span>
+      <span className="routine-run-text">
+        <b>{item.title}</b>
+        <span>
+          Routine · ran {stampFormat.format(item.time)}
+          {new Date(item.time).toDateString() !== new Date().toDateString() && ` ${new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(item.time)}`}
+          {item.when !== undefined && <> · {item.when}</>}
+        </span>
+      </span>
+      {item.routineId !== undefined && (
+        <button className="mini quiet" disabled={state === 'busy' || state === 'sent'} onClick={() => void again()} data-tip="Run this routine again now; the answer comes here">
+          {state === 'sent' ? 'Running' : state === 'failed' ? 'Try again' : 'Run again'}
+        </button>
+      )}
+    </div>
+  )
 }
 
 /** "Slack · Search public: axis" → source "Slack", action "Search public: axis". */

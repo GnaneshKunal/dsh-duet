@@ -17,6 +17,8 @@ export type Item =
   | { kind: 'user'; key: string; text: string; time: number; pending?: boolean; failed?: boolean; from?: string }
   | { kind: 'assistant'; key: string; text: string; time: number }
   | { kind: 'steps'; key: string; steps: Step[] }
+  /** A routine started this turn on its schedule. */
+  | { kind: 'routine'; key: string; title: string; when?: string; routineId?: string; time: number }
 
 export interface Thread {
   status: 'connecting' | 'live' | 'offline'
@@ -61,6 +63,11 @@ function applyEvent(thread: Thread, event: WireEvent): Thread {
         return { ...thread, items: [...items.slice(0, -1), { ...last, steps: [...last.steps, step] }] }
       }
       return { ...thread, items: [...items, { kind: 'steps', key: `s:${event.seq}`, steps: [step] }] }
+    }
+    case 'routine/run': {
+      const key = `r:${event.id}`
+      if (items.some(i => i.key === key)) return thread
+      return { ...thread, items: [...items, { kind: 'routine', key, title: event.title, when: event.when, routineId: event.routineId, time: event.time }] }
     }
     case 'tool/result':
       return {
