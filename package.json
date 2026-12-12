@@ -1,6 +1,6 @@
 {
   "name": "@gnanesh/dsh-duet",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "A messaging-style web app for DeepSeek Harness: channels, tasks and finished work, served at /duet by the running dsh web host.",
   "license": "MIT",
   "repository": {
@@ -43,7 +43,7 @@
   },
   "engines": {
     "node": ">=22",
-    "dsh": "^0.2.3-alpha.4"
+    "dsh": "^0.3.0-alpha.1"
   },
   "dsh": {
     "manifestVersion": 1,

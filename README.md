@@ -11,8 +11,8 @@ approvals, scheduling, background jobs, connectors and speech. The plugin only
 adds what dsh has no concept of: channels, a task list and the screens.
 
 This is an independent project. It is not affiliated with or endorsed by
-DeepSeek or any other company. It is early (`0.1.0`) and built against one dsh
-version, `0.2.3-alpha.4`.
+DeepSeek or any other company. It is early (`0.2.1`) and built against one dsh
+version, `0.3.0-alpha.1`.
 
 <p>
   <img src="docs/screenshots/f1-chat.png" width="190" alt="The #f1 channel: a spoken back-and-forth about the next season's first race" />
@@ -66,7 +66,7 @@ version, `0.2.3-alpha.4`.
 
 ## Requirements
 
-- dsh `0.2.3-alpha.4` with the web host (`dsh web`), and Node 22 or later.
+- dsh `0.3.0-alpha.1` with the web host (`dsh web`), and Node 22 or later.
 - A model configured in your dsh profile. Attachments with pictures need a
   model that accepts images.
 - Optional, for dictation and voice mode: the
