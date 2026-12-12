@@ -11,7 +11,7 @@ approvals, scheduling, background jobs, connectors and speech. The plugin only
 adds what dsh has no concept of: channels, a task list and the screens.
 
 This is an independent project. It is not affiliated with or endorsed by
-DeepSeek or any other company. It is early (`0.3.0`) and built against one dsh
+DeepSeek or any other company. It is early (`0.2.1`) and built against one dsh
 version, `0.3.0-alpha.1`.
 
 <p>
