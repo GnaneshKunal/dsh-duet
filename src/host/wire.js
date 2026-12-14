@@ -185,9 +185,15 @@ export function scheduledRuns(text) {
       }
     } catch {}
   }
-  const single = /schedule_id"?:\s*"([^"]+)"/.exec(text)?.[1]
-  const prompt = /reminder_prompt"?:\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1]
-  return [{ id: single, prompt: prompt !== undefined ? prompt.replace(/\\n/g, '\n') : text.replace(/^\[[^\]]*\]\s*/, '') }]
+  // One routine: "schedule_id_json: \"…\"" and "reminder_prompt_json: \"…\"", each a JSON string on its line.
+  const field = name => {
+    const raw = new RegExp(`^${name}(?:_json)?:\\s*(.+)$`, 'm').exec(text)?.[1]?.trim()
+    if (raw === undefined) return undefined
+    try { return String(JSON.parse(raw)) } catch { return raw.replace(/^"|"$/g, '') }
+  }
+  const id = field('schedule_id')
+  const prompt = field('reminder_prompt')
+  return [{ id, prompt: prompt ?? text.replace(/^\[[^\]]*\]\s*/, '') }]
 }
 
 /** Why a turn failed, in words the person can act on. */
