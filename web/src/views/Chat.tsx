@@ -292,7 +292,7 @@ function RoutineRun({ item }: { item: Extract<Item, { kind: 'routine' }> }) {
     }
   }
   return (
-    <div className="routine-run" role="note">
+    <div className={`routine-run${item.failed !== undefined ? ' failed' : ''}`} role="note">
       <span className="routine-run-icon"><CalendarClock size={16} strokeWidth={2} /></span>
       <span className="routine-run-text">
         <b>{item.title}</b>
@@ -301,6 +301,7 @@ function RoutineRun({ item }: { item: Extract<Item, { kind: 'routine' }> }) {
           {new Date(item.time).toDateString() !== new Date().toDateString() && ` ${new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' }).format(item.time)}`}
           {item.when !== undefined && <> · {item.when}</>}
         </span>
+        {item.failed !== undefined && <span className="routine-run-failed">Didn't finish. {item.failed}</span>}
       </span>
       {item.routineId !== undefined && (
         <button className="mini quiet" disabled={state === 'busy' || state === 'sent'} onClick={() => void again()} data-tip="Run this routine again now; the answer comes here">

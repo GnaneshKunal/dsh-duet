@@ -170,6 +170,37 @@ export const textOf = content => (Array.isArray(content) ? content : [])
   .map(part => part.text)
   .join('\n\n')
 
+/**
+ * The routines in a scheduled message. dsh wraps them as
+ * "[SCHEDULE REMINDER BATCH] ... reminders_json: [{schedule_id, reminder_prompt}]";
+ * anything else is one instruction on its own.
+ */
+export function scheduledRuns(text) {
+  const json = /reminders_json:\s*(\[[\s\S]*\])\s*$/.exec(text)?.[1]
+  if (json !== undefined) {
+    try {
+      const list = JSON.parse(json)
+      if (Array.isArray(list) && list.length > 0) {
+        return list.map(r => ({ id: typeof r?.schedule_id === 'string' ? r.schedule_id : undefined, prompt: String(r?.reminder_prompt ?? '') }))
+      }
+    } catch {}
+  }
+  const single = /schedule_id"?:\s*"([^"]+)"/.exec(text)?.[1]
+  const prompt = /reminder_prompt"?:\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1]
+  return [{ id: single, prompt: prompt !== undefined ? prompt.replace(/\\n/g, '\n') : text.replace(/^\[[^\]]*\]\s*/, '') }]
+}
+
+/** Why a turn failed, in words the person can act on. */
+export function failureText(error) {
+  const message = String(error?.message ?? '')
+  const status = Number(error?.status ?? /^(\d{3}):/.exec(message)?.[1])
+  if (status === 402 || /more credits|insufficient credit/i.test(message)) return 'The model provider is out of credits (OpenRouter 402). Top up or raise the key\'s limit, then run it again.'
+  if (status === 429) return 'The model provider is rate-limiting (429). Wait a minute, then run it again.'
+  if (status === 502 || status === 503 || /unreachable|fetch failed|ECONN|timed? ?out/i.test(message)) return 'Could not reach the model provider: a network or provider outage. Run it again.'
+  if (status === 401 || status === 403) return 'The model provider refused the key. Check the API key in dsh.'
+  return message.length > 0 ? `Stopped: ${clip(message.replace(/\s+/g, ' '), 160)}` : 'Stopped: error'
+}
+
 /** Compact one durable event, or return undefined to drop it. */
 function compactEvent(event, routineOf) {
   const { type, seq, time, data } = event
@@ -178,10 +209,18 @@ function compactEvent(event, routineOf) {
     case 'user/message': {
       // A routine's instruction: the page shows which routine ran, not the instruction.
       if (data?.source?.kind === 'schedule') {
-        const text = textOf(data.content)
-        const routine = routineOf?.(text)
-        const lead = /^([^.\n]{2,40})\./.exec(text.trim())?.[1]
-        return { type: 'routine/run', seq, time, id: data.id, title: routine?.title ?? lead ?? 'Routine', when: routine?.when, routineId: routine?.id }
+        const runs = scheduledRuns(textOf(data.content)).map(run => {
+          const routine = routineOf?.(run)
+          const lead = /^([^.\n]{2,60})\./.exec(run.prompt.trim())?.[1]
+          return { title: routine?.title ?? lead ?? 'Routine', when: routine?.when, routineId: routine?.id }
+        })
+        // Several routines due at once arrive as one batch: one row names them all.
+        return {
+          type: 'routine/run', seq, time, id: data.id,
+          title: runs.map(r => r.title).join(' + ') || 'Routine',
+          when: runs.length === 1 ? runs[0].when : undefined,
+          routineId: runs.length === 1 ? runs[0].routineId : undefined,
+        }
       }
       // Only what the person typed; injected context shares this event type.
       if (data?.source?.kind !== 'user') return undefined
@@ -211,7 +250,7 @@ function compactEvent(event, routineOf) {
     case 'turn/start':
       return { ...base, turn: data.turn }
     case 'turn/end':
-      return { ...base, turn: data.turn, reason: data.reason?.kind ?? 'completed' }
+      return { ...base, turn: data.turn, reason: data.reason?.kind ?? 'completed', message: data.reason?.kind === 'error' ? failureText(data.reason.error) : undefined }
     default:
       return undefined
   }

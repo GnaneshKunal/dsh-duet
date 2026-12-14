@@ -36,7 +36,7 @@ export type WireEvent =
   | { type: 'tool/call'; seq: number; time: number; turn: number; callId: string; name: string; label: string; done?: boolean; failed?: boolean }
   | { type: 'tool/result'; seq: number; time: number; turn: number; callId: string; failed: boolean }
   | { type: 'turn/start'; seq: number; time: number; turn: number }
-  | { type: 'turn/end'; seq: number; time: number; turn: number; reason: string }
+  | { type: 'turn/end'; seq: number; time: number; turn: number; reason: string; message?: string }
 
 export type Frame =
   | {

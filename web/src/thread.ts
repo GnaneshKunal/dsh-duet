@@ -18,7 +18,7 @@ export type Item =
   | { kind: 'assistant'; key: string; text: string; time: number }
   | { kind: 'steps'; key: string; steps: Step[] }
   /** A routine started this turn on its schedule. */
-  | { kind: 'routine'; key: string; title: string; when?: string; routineId?: string; time: number }
+  | { kind: 'routine'; key: string; title: string; when?: string; routineId?: string; time: number; failed?: string }
 
 export interface Thread {
   status: 'connecting' | 'live' | 'offline'
@@ -79,19 +79,25 @@ function applyEvent(thread: Thread, event: WireEvent): Thread {
       }
     case 'turn/start':
       return { ...thread, running: true, error: undefined }
-    case 'turn/end':
+    case 'turn/end': {
+      const failed = event.reason === 'error' ? (event.message ?? 'Stopped: error') : undefined
+      // A routine whose run failed before it said anything carries the reason on its own row.
+      const runAt = failed === undefined ? -1 : items.map(i => i.kind).lastIndexOf('routine')
+      const silent = runAt !== -1 && !items.slice(runAt + 1).some(i => i.kind === 'assistant' || i.kind === 'user')
       return {
         ...thread,
         running: false,
         streaming: '',
         thinking: false,
-        error: event.reason === 'completed' || event.reason === 'cancelled' ? undefined : `Stopped: ${event.reason}`,
+        error: event.reason === 'completed' || event.reason === 'cancelled' ? undefined : failed ?? `Stopped: ${event.reason}`,
         // A step still marked running when the turn ends was interrupted.
-        items: items.map(item => (item.kind !== 'steps' ? item : {
-          ...item,
-          steps: item.steps.map(s => (s.status === 'running' ? { ...s, status: 'failed' } : s)),
-        })),
+        items: items.map((item, index) => (item.kind === 'routine' && index === runAt && silent ? { ...item, failed }
+          : item.kind !== 'steps' ? item : {
+            ...item,
+            steps: item.steps.map(s => (s.status === 'running' ? { ...s, status: 'failed' } : s)),
+          })),
       }
+    }
   }
 }
 

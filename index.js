@@ -757,8 +757,9 @@ export async function apply(ctx, config = {}) {
           const raw = new URL(req.url, 'http://duet.invalid').searchParams.get('raw') === '1'
           // Which routine a scheduled instruction came from, by its prompt; looked up again when one is new.
           let routines = kind === 'channels' ? await routineList().catch(() => []) : []
-          const routineOf = text => {
-            const found = routines.find(r => typeof r.prompt === 'string' && r.prompt.length > 0 && (text === r.prompt || text.includes(r.prompt.slice(0, 160))))
+          const routineOf = ({ id, prompt }) => {
+            const found = routines.find(r => r.id === id)
+              ?? routines.find(r => typeof r.prompt === 'string' && r.prompt.length > 0 && (prompt === r.prompt || prompt.includes(r.prompt.slice(0, 160))))
             if (found === undefined && kind === 'channels') void routineList().then(list => { routines = list }).catch(() => {})
             return found === undefined ? undefined : { id: found.id, title: found.title, when: found.when }
           }

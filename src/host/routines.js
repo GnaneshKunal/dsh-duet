@@ -106,6 +106,18 @@ export function timing({ time, days, timeZone }) {
 export function describeEntryTiming(entry) {
   const value = entry?.timing ?? entry
   const inner = value?.daily ?? value?.weekly ?? value
+  // "DTSTART;TZID=Asia/Calcutta:20261211T083000\nRRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"
+  if (value?.kind === 'rrule' && typeof value.rrule === 'string') {
+    const at = /T(\d{2})(\d{2})\d{2}/.exec(value.rrule)
+    const clock = at === null ? '' : ` at ${at[1]}:${at[2]}`
+    if (/FREQ=DAILY/.test(value.rrule) && !/BYDAY/.test(value.rrule)) return `Every day${clock}`
+    const byDay = /BYDAY=([A-Z,]+)/.exec(value.rrule)?.[1]?.split(',') ?? []
+    if (byDay.length === 5 && ['MO', 'TU', 'WE', 'TH', 'FR'].every(d => byDay.includes(d))) return `Weekdays${clock}`
+    if (byDay.length === 7) return `Every day${clock}`
+    const NAMES = { MO: 'Mon', TU: 'Tue', WE: 'Wed', TH: 'Thu', FR: 'Fri', SA: 'Sat', SU: 'Sun' }
+    if (byDay.length > 0) return `${byDay.map(d => NAMES[d] ?? d).join(', ')}${clock}`
+    return clock.length > 0 ? `Repeats${clock}` : undefined
+  }
   const time = typeof inner?.time === 'string' ? inner.time.slice(0, 5) : undefined
   if (time === undefined) return undefined
   if (value.kind === 'daily') return `Every day at ${time}`
