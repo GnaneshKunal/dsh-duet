@@ -75,7 +75,7 @@ export function App() {
   const [approvals, setApprovals] = useState<Approval[]>([])
   const [tasks, setTasks] = useState<Task[]>(() => recall<Task[]>('tasks') ?? [])
   const [items, setItems] = useState<TrackedItem[]>(() => recall<TrackedItem[]>('items') ?? [])
-  const [schedule, setSchedule] = useState<Schedule>({ events: [], updatedAt: 0, refreshing: false })
+const [schedule, setSchedule] = useState<Schedule>({ events: [], updatedAt: 0, refreshing: false, autoRefresh: false })
   /** Text to start the open channel's message box with, from "Ask" on a meeting. */
   const [seed, setSeed] = useState<{ key: number; text: string }>()
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
@@ -436,6 +436,7 @@ export function App() {
                 <div className="popover-sub">{boot.machine.hostname}</div>
                 <NotifyRow notifications={notifications} />
                 <SendModeRow />
+                <CalendarRow autoRefresh={schedule.autoRefresh} />
                 <VoiceRows />
                 <a className="popover-link" href="/" role="menuitem">Open the dsh app</a>
               </div>
@@ -600,6 +601,19 @@ function SendModeRow() {
         ))}
       </div>
     </div>
+  )
+}
+
+/** Calendar auto-refresh: the settings flag for the Now bar's own calendar reads. */
+function CalendarRow({ autoRefresh }: { autoRefresh: boolean }) {
+  const change = (on: boolean) => { void api.setScheduleAutoRefresh(on).catch(() => {}) }
+  return (
+    <OnOffRow
+      label="Calendar auto-refresh"
+      hint="Re-reads your calendar every few hours for the Now bar, between 07:00 and 21:00. Off: press Refresh in the bar instead."
+      on={autoRefresh}
+      onChange={change}
+    />
   )
 }
 

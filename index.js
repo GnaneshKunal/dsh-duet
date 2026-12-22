@@ -577,7 +577,7 @@ export async function apply(ctx, config = {}) {
     channelByName: name => store.channels.find(c => c.name.toLowerCase() === name.toLowerCase()),
     onChange: () => pushSchedule(),
   })
-  const scheduleView = () => ({ ...schedule.view(), refreshing: scheduleRun !== undefined })
+  const scheduleView = () => ({ ...schedule.view(), refreshing: scheduleRun !== undefined, autoRefresh: store.state.scheduleAutoRefresh === true })
   const pushSchedule = () => hub.broadcast('schedule', scheduleView())
   const isScheduleSession = sessionId => sessionId !== undefined && store.state.scheduleSession?.id === sessionId
   const localDay = time => new Intl.DateTimeFormat('en-CA', { timeZone: timeZone(), year: 'numeric', month: '2-digit', day: '2-digit' }).format(time)
@@ -620,10 +620,13 @@ export async function apply(ctx, config = {}) {
   })
 
   // Refresh when the saved schedule is from another day or over three hours
-  // old, during waking hours only.
+  // old, during waking hours only. Behind the person's settings flag
+  // (off unless they turn it on): a read runs an agent session over their
+  // calendar, so it should not happen on its own by default.
   let lastAttempt = 0
   ctx.effect(() => {
     const check = () => {
+      if (store.state.scheduleAutoRefresh !== true) return
       const now = Date.now()
       const hour = localHour(now)
       const saved = schedule.updatedAt()
@@ -855,6 +858,19 @@ export async function apply(ctx, config = {}) {
       lastAttempt = Date.now()
       const started = await refreshSchedule()
       sendJson(res, 202, { started })
+    },
+    // The settings flag for the automatic calendar read.
+    'POST schedule/auto-refresh': async (req, res) => {
+      const body = await readJson(req)
+      if (typeof body.on !== 'boolean') return sendJson(res, 400, { error: 'on must be true or false' })
+      store.state.scheduleAutoRefresh = body.on
+      await store.save()
+      pushSchedule()
+      if (body.on) {
+        lastAttempt = Date.now()
+        void refreshSchedule().catch(error => logger.warn(`duet: schedule refresh failed (${host.failure(error).message})`))
+      }
+      sendJson(res, 200, { autoRefresh: body.on })
     },
     'PATCH channels/:id': async (req, res, [id]) => {
       const body = await readJson(req)

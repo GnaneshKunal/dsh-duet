@@ -91,6 +91,8 @@ export interface Schedule {
   updatedAt: number
   /** A read is running now. */
   refreshing: boolean
+  /** The calendar is re-read on its own every few hours (settings flag). */
+  autoRefresh: boolean
 }
 
 /** Something the person keeps in view until it is done. No agent runs for it. */
@@ -291,6 +293,7 @@ export const api = {
   createChannel: (name: string) => request<{ channel: Channel }>('POST', 'channels', { name }),
   schedule: () => request<Schedule>('GET', 'schedule'),
   refreshSchedule: () => request<{ started: boolean }>('POST', 'schedule/refresh', {}),
+  setScheduleAutoRefresh: (on: boolean) => request<{ autoRefresh: boolean }>('POST', 'schedule/auto-refresh', { on }),
   markSeen: (id: string, at: number) => request<{ channel: Channel }>('POST', `channels/${id}/seen`, { at }),
   updateChannel: (id: string, patch: { name?: string; rules?: string }) => request<{ channel: Channel }>('PATCH', `channels/${id}`, patch),
   removeChannel: (id: string) => request<{ ok: true }>('DELETE', `channels/${id}`, {}),
